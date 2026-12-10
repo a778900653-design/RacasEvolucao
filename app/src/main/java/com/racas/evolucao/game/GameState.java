@@ -6,7 +6,7 @@ import java.util.Random;
 
 /** Todo o estado e as regras do jogo. Não usa nenhuma classe do Android. */
 public final class GameState {
-    public static final float WORLD_R = 2500f;
+    public static final float WORLD_R = 15000f;
     public static final float PLAYER_R = 18f;
     public static final int RACE_CHANGE_COST = 2000;
     public static final int MAX_ENEMIES = 14;

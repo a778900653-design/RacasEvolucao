@@ -6,6 +6,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.view.MotionEvent;
+import android.view.View;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 
@@ -22,12 +23,31 @@ import com.racas.evolucao.game.Skill;
 import com.racas.evolucao.game.Zones;
 
 /** Tela do jogo: desenha tudo no Canvas, trata toques e roda o laço principal numa thread. */
-public class GameView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
+public class GameView extends View {
     private static final int S_RACE = 0, S_PLAY = 1, S_MENU = 2;
     private static final String[] KEYS = {"Z", "X", "C", "V"};
 
-    private final Object lock = new Object();
-    private final GameState gs = new GameState(System.nanoTime());
+    final Object lock = new Object();
+    final GameState gs = new GameState(System.nanoTime());
+    volatile float camYaw = -1.5707964f;
+    private float jx, jy, camLastX;
+    private int camId = -1;
+    final java.util.ArrayList<Label> labels = new java.util.ArrayList<>();
+
+    /** Barra de vida (text == null) ou texto flutuante, em pixels de tela. */
+    static final class Label {
+        final float x, y, frac;
+        final String text;
+        final int color;
+
+        Label(float x, float y, float frac, String text, int color) {
+            this.x = x;
+            this.y = y;
+            this.frac = frac;
+            this.text = text;
+            this.color = color;
+        }
+    }
     private final Input in = new Input();
     private final SharedPreferences prefs;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -55,7 +75,6 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         super(ctx);
         prefs = ctx.getSharedPreferences("racas", Context.MODE_PRIVATE);
         for (int i = 0; i < cards.length; i++) cards[i] = new RectF();
-        getHolder().addCallback(this);
         setFocusable(true);
         String s = prefs.getString("save", null);
         if (s != null && gs.load(s)) screen = S_PLAY;
@@ -64,22 +83,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     // ------------------------------------------------------------------ ciclo de vida
 
     public void resumeGame() {
-        if (running) return;
-        running = true;
-        thread = new Thread(this, "game-loop");
-        thread.start();
     }
 
     public void pauseGame() {
-        running = false;
-        if (thread != null) {
-            try {
-                thread.join(500);
-            } catch (InterruptedException ignored) {
-                // sem ação
-            }
-            thread = null;
-        }
         saveGame();
     }
 
@@ -89,9 +95,6 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
     }
 
-    @Override public void surfaceCreated(SurfaceHolder holder) { }
-    @Override public void surfaceChanged(SurfaceHolder holder, int format, int w, int h) { }
-    @Override public void surfaceDestroyed(SurfaceHolder holder) { }
 
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
@@ -138,40 +141,36 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     // ------------------------------------------------------------------ laço principal
 
+    /** Chamado pela thread do GL (com o lock): anda o jogo um passo. */
+    void step(float dt) {
+        if (screen == S_PLAY) {
+            float fx = (float) Math.cos(camYaw), fy = (float) Math.sin(camYaw);
+            in.mx = -fy * jx - fx * jy;
+            in.my = fx * jx - fy * jy;
+            gs.update(dt, in);
+        }
+        long now = System.nanoTime();
+        if (now - lastSave > 20_000_000_000L) {
+            lastSave = now;
+            saveGame();
+        }
+        postInvalidate();
+    }
+
     @Override
-    public void run() {
-        long last = System.nanoTime();
-        while (running) {
-            long now = System.nanoTime();
-            float dt = Math.min(0.05f, (now - last) / 1e9f);
-            last = now;
-            if (getHolder().getSurface().isValid()) {
-                Canvas c = null;
-                try {
-                    c = getHolder().lockCanvas();
-                    if (c != null) {
-                        synchronized (lock) {
-                            if (screen == S_PLAY) gs.update(dt, in);
-                            render(c);
-                        }
-                    }
-                } finally {
-                    if (c != null) getHolder().unlockCanvasAndPost(c);
-                }
+    protected void onDraw(Canvas c) {
+        synchronized (lock) {
+            if (W <= 1) return;
+            if (screen == S_RACE) {
+                drawRaceScreen(c);
+                return;
             }
-            if (now - lastSave > 20_000_000_000L) {
-                lastSave = now;
-                saveGame();
+            drawHud(c);
+            for (Label l : labels) {
+                if (l.text == null) bar(c, l.x - 22 * u, l.y, 44 * u, 5 * u, l.frac, l.color);
+                else text(c, l.text, l.x, l.y, 11, l.color, Paint.Align.CENTER);
             }
-            long spent = (System.nanoTime() - now) / 1_000_000L;
-            long sleep = 16 - spent;
-            if (sleep > 0) {
-                try {
-                    Thread.sleep(sleep);
-                } catch (InterruptedException ignored) {
-                    // sem ação
-                }
-            }
+            if (screen == S_MENU) drawMenu(c);
         }
     }
 
@@ -211,6 +210,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         atkId = -1;
         in.mx = 0;
         in.my = 0;
+        jx = 0;
+        jy = 0;
+        camId = -1;
         in.attack = false;
     }
 
@@ -273,10 +275,18 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             joyCy = y;
             joyX = 0;
             joyY = 0;
+        } else if (x >= W * 0.5f && camId == -1) {
+            camId = id;
+            camLastX = x;
         }
     }
 
     private void touchMove(int id, float x, float y) {
+        if (screen == S_PLAY && id == camId) {
+            camYaw += (x - camLastX) * 0.006f;
+            camLastX = x;
+            return;
+        }
         if (screen != S_PLAY || id != joyId) return;
         float dx = x - joyCx, dy = y - joyCy;
         float d = (float) Math.sqrt(dx * dx + dy * dy);
@@ -287,16 +297,17 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
         joyX = dx;
         joyY = dy;
-        in.mx = dx / r;
-        in.my = dy / r;
+        jx = dx / r;
+        jy = dy / r;
     }
 
     private void touchUp(int id) {
         if (id == joyId) {
             joyId = -1;
-            in.mx = 0;
-            in.my = 0;
+            jx = 0;
+            jy = 0;
         }
+        if (id == camId) camId = -1;
         if (id == atkId) {
             atkId = -1;
             in.attack = false;
@@ -441,7 +452,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         text(c, line, l, 60 * u, 12, 0xFFFFFFFF, Paint.Align.LEFT);
         text(c, "Ouro " + Fmt.compact(p.gold) + "   Abates " + p.kills + "   Chefes " + p.bossKills,
                 l, 75 * u, 10, 0xFFFFE070, Paint.Align.LEFT);
-        text(c, Zones.NAMES[Zones.at(p.x, p.y)], l, 90 * u, 10, 0xFFCCDDFF, Paint.Align.LEFT);
+        text(c, Zones.NAMES[Zones.at(p.x, p.y)] + "  |  " + Weather.label, l, 90 * u, 10, 0xFFCCDDFF, Paint.Align.LEFT);
         if (Evolution.canEvolve(p)) {
             text(c, "Pronto para evoluir! Abra o MENU.", l, 105 * u, 11, 0xFF80FF80, Paint.Align.LEFT);
         }
@@ -503,13 +514,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             text(c, gs.toast, W / 2f, 60 * u, 16, 0xFFFFFFFF, Paint.Align.CENTER);
         }
         if (gs.p.level <= 1 && gs.p.kills < 3) {
-            text(c, "Arraste à esquerda para andar. ATQ bate nos inimigos próximos.",
+            text(c, "Esquerda: andar. Direita (vazio): girar câmera. ATQ bate nos inimigos próximos.",
                     W / 2f, H - 14 * u, 10, 0xCCFFFFFF, Paint.Align.CENTER);
         }
     }
 
     private void drawRaceScreen(Canvas c) {
-        c.drawColor(0xFF10131C);
+        c.drawColor(0xCC10131C);
         text(c, changing ? "TROCAR DE RAÇA (volta para V1)" : "ESCOLHA SUA RAÇA",
                 14 * u, 30 * u, 20, 0xFFFFFFFF, Paint.Align.LEFT);
         for (int i = 0; i < cards.length; i++) {

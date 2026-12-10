@@ -3,7 +3,7 @@ package com.racas.evolucao.game;
 /** O mundo é dividido em 5 anéis concêntricos (zonas) a partir do centro. */
 public final class Zones {
     public static final int COUNT = 5;
-    public static final float RING = 500f;
+    public static final float RING = 3000f;
 
     public static final String[] NAMES = {
         "Planície Verde", "Floresta Sombria", "Deserto Ardente", "Vulcão Rubro", "Abismo Eterno"

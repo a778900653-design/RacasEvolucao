@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -31,7 +34,23 @@ jobs:
       - name: Compilar APK
         run: gradle --no-daemon assembleDebug
 
+      - name: Conferir conteúdo do APK
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -E "classes.*dex|libracas.so|AndroidManifest"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libracas.so"
+
       - uses: actions/upload-artifact@v4
         with:
           name: racas-evolucao-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publicar APK em Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk RacasEvolucao.apk
+          gh release create "build-${{ github.run_number }}" RacasEvolucao.apk \
+            --title "APK build ${{ github.run_number }}" \
+            --notes "Gerado automaticamente do commit ${{ github.sha }}"

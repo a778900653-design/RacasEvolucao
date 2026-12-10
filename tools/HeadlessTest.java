@@ -65,13 +65,13 @@ public class HeadlessTest {
             }
             float tx, ty;
             if (zone != tz) {
-                float r = tz * 500f + 250f;
+                float r = tz * Zones.RING + Zones.RING / 2f;
                 tx = (float) Math.cos(0.7) * r;
                 ty = (float) Math.sin(0.7) * r;
             } else if (t != null && bd < 600f) {
                 tx = t.x; ty = t.y;
             } else {
-                float r = tz * 500f + 250f;
+                float r = tz * Zones.RING + Zones.RING / 2f;
                 tx = (float) Math.cos(0.7) * r;
                 ty = (float) Math.sin(0.7) * r;
             }
