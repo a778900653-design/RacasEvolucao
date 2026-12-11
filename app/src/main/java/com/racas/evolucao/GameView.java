@@ -20,6 +20,7 @@ import com.racas.evolucao.game.Player;
 import com.racas.evolucao.game.Projectile;
 import com.racas.evolucao.game.Race;
 import com.racas.evolucao.game.Skill;
+import com.racas.evolucao.game.Worlds;
 import com.racas.evolucao.game.Zones;
 
 /** Tela do jogo: desenha tudo no Canvas, trata toques e roda o laço principal numa thread. */
@@ -66,7 +67,7 @@ public class GameView extends View {
     // joystick e botões
     private int joyId = -1, atkId = -1;
     private float joyCx, joyCy, joyX, joyY;
-    private final float[] bx = new float[6], by = new float[6], br = new float[6]; // 0-3 skills, 4 ataque, 5 despertar
+    private final float[] bx = new float[8], by = new float[8], br = new float[8]; // 0-3 skills, 4 ataque, 5 despertar, 6 pulo, 7 falar
     private final RectF[] cards = new RectF[Race.ALL.length];
     private final RectF menuBtn = new RectF(), startBtn = new RectF(), cancelBtn = new RectF();
     private final RectF panel = new RectF(), backBtn = new RectF(), evolveBtn = new RectF(), changeBtn = new RectF();
@@ -129,6 +130,8 @@ public class GameView extends View {
         bx[2] = W - 60 * u; by[2] = H - 135 * u; br[2] = 28 * u;
         bx[3] = W - 190 * u; by[3] = H - 70 * u; br[3] = 28 * u;
         bx[5] = W - 125 * u; by[5] = H - 170 * u; br[5] = 26 * u;
+        bx[6] = W - 190 * u; by[6] = H - 130 * u; br[6] = 26 * u;
+        bx[7] = W - 60 * u; by[7] = H - 200 * u; br[7] = 30 * u;
         menuBtn.set(W - 76 * u, 8 * u, W - 8 * u, 38 * u);
 
         // menu
@@ -267,6 +270,14 @@ public class GameView extends View {
         }
         if (hitCircle(5, x, y)) {
             in.awaken = true;
+            return;
+        }
+        if (hitCircle(6, x, y)) {
+            in.jump = true;
+            return;
+        }
+        if (gs.nearNpc != null && hitCircle(7, x, y)) {
+            in.talk = true;
             return;
         }
         if (x < W * 0.5f && joyId == -1) {
@@ -452,7 +463,7 @@ public class GameView extends View {
         text(c, line, l, 60 * u, 12, 0xFFFFFFFF, Paint.Align.LEFT);
         text(c, "Ouro " + Fmt.compact(p.gold) + "   Abates " + p.kills + "   Chefes " + p.bossKills,
                 l, 75 * u, 10, 0xFFFFE070, Paint.Align.LEFT);
-        text(c, Zones.NAMES[Zones.at(p.x, p.y)] + "  |  " + Weather.label, l, 90 * u, 10, 0xFFCCDDFF, Paint.Align.LEFT);
+        text(c, Worlds.ZONE[gs.world][Zones.at(p.x, p.y)] + "  |  " + Weather.label, l, 90 * u, 10, 0xFFCCDDFF, Paint.Align.LEFT);
         if (Evolution.canEvolve(p)) {
             text(c, "Pronto para evoluir! Abra o MENU.", l, 105 * u, 11, 0xFF80FF80, Paint.Align.LEFT);
         }
@@ -499,6 +510,40 @@ public class GameView extends View {
             paint.setColor(0xFFFFFFFF);
             c.drawCircle(bx[5], by[5], br[5], paint);
             text(c, "D", bx[5], by[5] + 5 * u, 14, 0xFF000000, Paint.Align.CENTER);
+        }
+        // pulo
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0x9960C0FF);
+        c.drawCircle(bx[6], by[6], br[6], paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2f * u);
+        paint.setColor(0xFFFFFFFF);
+        c.drawCircle(bx[6], by[6], br[6], paint);
+        text(c, "PULO", bx[6], by[6] + 4 * u, 10, 0xFFFFFFFF, Paint.Align.CENTER);
+        // falar
+        if (gs.nearNpc != null) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xCC40C060);
+            c.drawCircle(bx[7], by[7], br[7], paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(0xFFFFFFFF);
+            c.drawCircle(bx[7], by[7], br[7], paint);
+            text(c, "FALAR", bx[7], by[7] + 4 * u, 10, 0xFFFFFFFF, Paint.Align.CENTER);
+        }
+        // relógio e mundo
+        int hh = (int) gs.hour, mm = (int) ((gs.hour - hh) * 60f);
+        text(c, String.format("%02d:%02d  %s", hh, mm, hh >= 6 && hh < 18 ? "dia" : "noite"), W - 90 * u, 52 * u, 11, 0xFFFFFFFF, Paint.Align.RIGHT);
+        text(c, Worlds.NAMES[gs.world], W - 90 * u, 66 * u, 10, 0xFFFFE070, Paint.Align.RIGHT);
+        // diálogo
+        if (gs.dialogTime > 0f && gs.dialog.length() > 0) {
+            String[] ln = gs.dialog.split("\\|");
+            float bw = W * 0.48f, bh = (20 + 14 * ln.length) * u, bl = W * 0.3f, bt = 100 * u;
+            rect.set(bl, bt, bl + bw, bt + bh);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xCC000000);
+            c.drawRoundRect(rect, 8 * u, 8 * u, paint);
+            text(c, gs.dialogWho, bl + 8 * u, bt + 14 * u, 11, 0xFFFFE070, Paint.Align.LEFT);
+            for (int i = 0; i < ln.length; i++) text(c, ln[i], bl + 8 * u, bt + (28 + 13 * i) * u, 10, 0xFFFFFFFF, Paint.Align.LEFT);
         }
         // joystick
         if (joyId != -1) {

@@ -1,17 +1,25 @@
 package com.racas.evolucao.game;
 
-/** Terreno procedural 3D (em metros). Sem dependência de Android; o jogo usa 1 unidade = K metros. */
+/** Terreno procedural 3D (em metros), com paleta própria por mundo. Sem dependência de Android. */
 public final class Terrain {
     public static final float K = 0.05f;
     public static final float RING_M = Zones.RING * K;
+    /** Mundo atual (0..2); definido pelo renderizador. */
+    public static int world;
+
     private static final float[] AMP = {5f, 10f, 7f, 36f, 18f};
     private static final float[] BIAS = {2f, 4f, 4f, 16f, 8f};
-    private static final float[][] COL = {
-        {0.30f, 0.52f, 0.20f}, {0.14f, 0.32f, 0.14f}, {0.80f, 0.66f, 0.38f},
-        {0.22f, 0.17f, 0.15f}, {0.16f, 0.10f, 0.26f}};
-    public static final float[][] TINT = {
-        {0.70f, 0.80f, 0.93f}, {0.45f, 0.60f, 0.50f}, {0.90f, 0.75f, 0.50f},
-        {0.60f, 0.25f, 0.15f}, {0.25f, 0.12f, 0.35f}};
+    private static final float[] RIDGE = {0f, 2f, 0f, 18f, 8f};
+    private static final float[] AMP_MUL = {1f, 1.3f, 1.6f};
+    private static final float[][][] COL = {
+        {{0.30f, 0.52f, 0.20f}, {0.14f, 0.32f, 0.14f}, {0.80f, 0.66f, 0.38f}, {0.22f, 0.17f, 0.15f}, {0.16f, 0.10f, 0.26f}},
+        {{0.92f, 0.95f, 0.98f}, {0.55f, 0.70f, 0.75f}, {0.62f, 0.80f, 0.90f}, {0.45f, 0.50f, 0.58f}, {0.30f, 0.28f, 0.45f}},
+        {{0.55f, 0.30f, 0.22f}, {0.45f, 0.12f, 0.12f}, {0.75f, 0.40f, 0.15f}, {0.20f, 0.06f, 0.05f}, {0.40f, 0.08f, 0.20f}}};
+    private static final float[][][] TINT = {
+        {{0.70f, 0.80f, 0.93f}, {0.45f, 0.60f, 0.50f}, {0.90f, 0.75f, 0.50f}, {0.60f, 0.25f, 0.15f}, {0.25f, 0.12f, 0.35f}},
+        {{0.80f, 0.90f, 1.00f}, {0.60f, 0.75f, 0.85f}, {0.70f, 0.85f, 0.95f}, {0.55f, 0.60f, 0.75f}, {0.35f, 0.30f, 0.55f}},
+        {{0.90f, 0.55f, 0.40f}, {0.60f, 0.25f, 0.25f}, {0.95f, 0.60f, 0.30f}, {0.50f, 0.15f, 0.10f}, {0.50f, 0.10f, 0.25f}}};
+    private static final float[][] SEABED = {{0.14f, 0.24f, 0.26f}, {0.55f, 0.70f, 0.80f}, {0.15f, 0.04f, 0.03f}};
 
     private Terrain() {}
 
@@ -36,7 +44,8 @@ public final class Terrain {
         float u = fx * fx * (3f - 2f * fx), v = fz * fz * (3f - 2f * fz);
         float a = (hash(xi, zi) & 0xFFFF) / 65535f, b = (hash(xi + 1, zi) & 0xFFFF) / 65535f;
         float c = (hash(xi, zi + 1) & 0xFFFF) / 65535f, d = (hash(xi + 1, zi + 1) & 0xFFFF) / 65535f;
-        return (a + (b - a) * u) + ((c + (d - c) * u) - (a + (b - a) * u)) * v;
+        float top = a + (b - a) * u, bot = c + (d - c) * u;
+        return top + (bot - top) * v;
     }
 
     private static float fbm(float x, float z) {
@@ -68,9 +77,21 @@ public final class Terrain {
         return v[i] + (v[i + 1] - v[i]) * f;
     }
 
+    public static float tintAt(float t, int ch) {
+        int i = (int) t;
+        if (i >= 4) return TINT[world][4][ch];
+        float f = t - i;
+        f = f * f * (3f - 2f * f);
+        return TINT[world][i][ch] + (TINT[world][i + 1][ch] - TINT[world][i][ch]) * f;
+    }
+
     public static float height(float x, float z) {
         float t = zoneT(x, z);
-        float h = (fbm(x * 0.007f, z * 0.007f) - 0.5f) * 3f * lerpZone(AMP, t) + lerpZone(BIAS, t);
+        float mul = AMP_MUL[world];
+        float h = (fbm(x * 0.007f, z * 0.007f) - 0.5f) * 3f * lerpZone(AMP, t) * mul + lerpZone(BIAS, t);
+        float rd = 1f - Math.abs(2f * vnoise(x * 0.012f + 50f, z * 0.012f) - 1f);
+        h += rd * rd * lerpZone(RIDGE, t) * mul;
+        h += (vnoise(x * 0.06f, z * 0.06f) - 0.5f) * 1.6f + (vnoise(x * 0.25f, z * 0.25f) - 0.5f) * 0.35f;
         float r = (float) Math.sqrt(x * x + z * z);
         float s = sstep(10f, 60f, r);
         return 1.2f + (h - 1.2f) * s;
@@ -82,17 +103,19 @@ public final class Terrain {
         int i = Math.min(3, (int) t);
         float f = t >= 4f ? 1f : t - i;
         f = f * f * (3f - 2f * f);
-        if (t >= 4f) i = 3;
         float v = 0.82f + 0.36f * vnoise(x * 0.35f, z * 0.35f);
-        for (int k = 0; k < 3; k++) out[k] = (COL[i][k] + (COL[i + 1][k] - COL[i][k]) * f) * v;
-        if (t < 1.6f) {
+        float[][] pal = COL[world];
+        for (int k = 0; k < 3; k++) out[k] = (pal[i][k] + (pal[i + 1][k] - pal[i][k]) * f) * v;
+        if (t < 1.6f && world == 0) {
             float sand = sstep(0.9f, 0.2f, h);
             out[0] += (0.78f - out[0]) * sand;
             out[1] += (0.68f - out[1]) * sand;
             out[2] += (0.42f - out[2]) * sand;
         }
         if (h < 0f) {
-            out[0] = 0.14f; out[1] = 0.24f; out[2] = 0.26f;
+            out[0] = SEABED[world][0];
+            out[1] = SEABED[world][1];
+            out[2] = SEABED[world][2];
         }
         float rock = sstep(0.82f, 0.55f, ny);
         out[0] += (0.36f - out[0]) * rock;

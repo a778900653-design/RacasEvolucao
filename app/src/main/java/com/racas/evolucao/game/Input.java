@@ -10,4 +10,6 @@ public final class Input {
     public final boolean[] skill = new boolean[4];
     /** Despertar V4 (consumido). */
     public boolean awaken;
+    /** Pulo e falar com NPC (consumidos). */
+    public boolean jump, talk;
 }

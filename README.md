@@ -7,8 +7,11 @@ RPG de ação **3D de mundo aberto** para Android (câmera em 3ª pessoa, joysti
 - **Evolução V1 → V4:** exige nível, abates, chefes e ouro (tabela em `Evolution.java`). Cada estágio aumenta stats e fortalece as passivas.
 - **Skills Z X C V:** projétil (V1), área (V1), investida (V2), buff/cura (V3). A partir do V3 o projétil sai em 3 direções.
 - **Despertar V4 (botão D):** barra enche ao causar dano; 15 s com ataque x2, mais velocidade e recarga dobrada.
-- **Mundo:** 5 zonas em anéis (Planície, Floresta, Deserto, Vulcão, Abismo), inimigos por nível, chefe a cada 20 abates na zona.
-- **Progressão:** nível máx. 50, ouro, trocar de raça (2000 ouro, volta ao V1), morte perde 10% do ouro, save automático.
+- **3 mundos** (`Worlds.java`): Ilha Esmeralda, Reino Gelado (Nv 40), Terras Rubras (Nv 75). Cada um tem 5 zonas, paleta, vegetação, inimigos e chefes próprios. Portais a 35 m do início: azul/direita avança, verde/esquerda volta.
+- **Pulo** (botão PULO) e **dia/noite** acelerado (24 h = 10 min, começa na hora do celular).
+- **NPCs** na vila: Aldeão (missão de 15 abates), Mercadora (cura por ouro), Guarda (explica portais), Anciã (bônus de ataque). Botão FALAR aparece perto deles. **Animais** pacíficos: cervo, coelho, raposa.
+- **Mundo:** 5 zonas em anéis, inimigos por nível, chefe a cada 20 abates na zona.
+- **Progressão:** nível máx. 100, ouro, trocar de raça (2000 ouro, volta ao V1), morte perde 10% do ouro, save automático.
 
 ## Raças em uma linha
 | Raça | Passiva |
@@ -26,8 +29,9 @@ RPG de ação **3D de mundo aberto** para Android (câmera em 3ª pessoa, joysti
 ## 3D e APIs
 - **Renderizador:** OpenGL ES 3 em Java (`Renderer3D.java`): terreno procedural (`Terrain.java`), céu com sol/lua/estrelas/nuvens, água, neblina, árvores/rochas/cactos instanciados, personagens e inimigos montados em código. *Vulkan não foi usado nesta versão* (menos código, teste só pelo GitHub).
 - **Escala:** 1 unidade de jogo = 0,05 m; cada zona tem 150 m de raio; mundo com 750 m de raio.
-- **Clima real:** `Weather.java` consulta a API gratuita Open-Meteo (sem chave) e liga chuva/neblina/nuvens; a hora do dia vem do relógio do celular. Sem internet, fica céu limpo.
-- **Sem assets baixados:** os modelos são gerados em código.
+- **Clima real:** `Weather.java` consulta a API gratuita Open-Meteo (sem chave) e liga chuva/neblina/nuvens; também lê temperatura e vento (mostrados no HUD; o vento move as nuvens). Sem internet, fica céu limpo.
+- **Assets baixados (Kenney Starter Kit 3D Platformer, licença MIT/CC0, em `app/src/main/assets/`):** personagem (Aldeão e Guarda), nuvens, grama, moedas, bandeiras dos portais e ilhas flutuantes, lidos de `.glb` por `Glb.java` (a textura vira cor de vértice). Árvores, rochas, NPCs humanos e animais continuam procedurais.
+- **Relevo:** ruído em crista + micro-relevo, mais alto no Reino Gelado e nas Terras Rubras. Vegetação: pinheiros, árvores, vidoeiros, palmeiras, arbustos, flores, grama, cactos, árvores mortas, cristais, espetos vulcânicos.
 
 ## Estrutura
 - `app/src/main/java/com/racas/evolucao/game/` — regras do jogo (Java puro, sem Android): `GameState`, `Race`, `Skill`, `Evolution`, `Player`, `Enemy`, `Zones`...
@@ -46,4 +50,5 @@ RPG de ação **3D de mundo aberto** para Android (câmera em 3ª pessoa, joysti
 - [x] Testes da lógica e da ponte nativa
 - [x] Build do APK no GitHub Actions
 - [ ] 3D testado em aparelho real (escrito sem poder rodar a tela)
-- [ ] Ideias futuras: Vulkan, modelos baixados (glTF), sombras, sons, missões, loja
+- [x] Fase 2: mundos, pulo, NPCs, animais, portais, dia/noite, assets Kenney
+- [ ] Ideias futuras: Vulkan, mais assets (só GitHub é acessível no ambiente de build), sombras, sons, loja

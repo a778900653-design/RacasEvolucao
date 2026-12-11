@@ -22,6 +22,16 @@ public final class GameState {
     public float time;
     public String toast = "";
     public float toastTime;
+    public Npc nearNpc;
+    public final ArrayList<Npc> npcs = new ArrayList<>();
+    public String dialog = "", dialogWho = "";
+    public float dialogTime;
+    /** Hora do dia (0-24): um dia inteiro passa em 10 minutos de jogo. */
+    public float hour;
+    public int world;
+    private int questTarget;
+    private long questReward;
+    private float portalMsg;
 
     private final int[] zoneKills = new int[Zones.COUNT];
     private final Random rnd;
@@ -31,6 +41,8 @@ public final class GameState {
     public GameState(long seed) {
         rnd = new Random(seed);
         seedState = seed * 2654435761L + 1L;
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f;
     }
 
     // ------------------------------------------------------------------ utilidades
@@ -82,6 +94,7 @@ public final class GameState {
         shots.clear();
         boss = null;
         toast("Raça: " + p.race.name);
+        spawnVillage();
         return true;
     }
 
@@ -102,12 +115,21 @@ public final class GameState {
         if (!p.hasRace()) return;
         time += dt;
         if (toastTime > 0f) toastTime -= dt;
+        hour = (hour + dt * 24f / 600f) % 24f;
+        if (dialogTime > 0f) dialogTime -= dt;
+        if (portalMsg > 0f) portalMsg -= dt;
 
         updatePlayer(dt, in);
         handleSkills(in);
         handleBasicAttack(in);
         spawnLogic(dt);
         updateEnemies(dt);
+        updateNpcs(dt);
+        if (in.talk) {
+            in.talk = false;
+            if (nearNpc != null) talkTo(nearNpc);
+        }
+        portals();
         updateShots(dt);
         updateEffects(dt);
 
@@ -155,6 +177,18 @@ public final class GameState {
         if (p.buffTime > 0f) p.buffTime -= dt;
         if (p.shieldTime > 0f) p.shieldTime -= dt;
         if (p.invuln > 0f) p.invuln -= dt;
+        if (in.jump) {
+            in.jump = false;
+            if (p.jumpY <= 0.001f && p.jumpV <= 0f) p.jumpV = 7.5f;
+        }
+        if (p.jumpV != 0f || p.jumpY > 0f) {
+            p.jumpV -= 22f * dt;
+            p.jumpY += p.jumpV * dt;
+            if (p.jumpY <= 0f) {
+                p.jumpY = 0f;
+                p.jumpV = 0f;
+            }
+        }
         if (p.awakenTime > 0f) {
             p.awakenTime -= dt;
             if (p.awakenTime <= 0f) toast("Despertar terminou");
@@ -333,7 +367,7 @@ public final class GameState {
             boss = null;
             toast("Chefe derrotado: " + e.name + "!");
         } else {
-            zoneKills[e.zone]++;
+            if (!e.peaceful) zoneKills[e.zone]++;
         }
         while (p.level < Player.MAX_LEVEL && p.xp >= p.xpToNext()) {
             p.xp -= p.xpToNext();
@@ -372,6 +406,8 @@ public final class GameState {
         p.shieldTime = 0f;
         p.awakenTime = 0f;
         p.invuln = 1.5f;
+        p.jumpY = 0f;
+        p.jumpV = 0f;
         enemies.clear();
         shots.clear();
         boss = null;
@@ -392,8 +428,8 @@ public final class GameState {
             y *= k;
         }
         int zone = asBoss ? Zones.at(p.x, p.y) : Zones.at(x, y);
-        int lvl = asBoss ? zone * 10 + 10 : zone * 10 + 1 + rnd.nextInt(10);
-        return new Enemy(zone, lvl, asBoss, x, y);
+        int lvl = (asBoss ? zone * 10 + 10 : zone * 10 + 1 + rnd.nextInt(10)) + Worlds.LEVEL_OFFSET[world];
+        return new Enemy(zone, lvl, asBoss, x, y, world);
     }
 
     private void spawnLogic(float dt) {
@@ -408,12 +444,40 @@ public final class GameState {
             toast("Chefe: " + boss.name + " apareceu!");
             return;
         }
-        if (enemies.size() < MAX_ENEMIES) enemies.add(spawn(false));
+        int hostile = 0, peace = 0;
+        for (Enemy e : enemies) {
+            if (e.dead) continue;
+            if (e.peaceful) peace++;
+            else hostile++;
+        }
+        if (hostile < MAX_ENEMIES) enemies.add(spawn(false));
+        if (peace < 5 && zone <= 1 && rnd.nextFloat() < 0.25f) spawnAnimal(zone);
     }
 
     private void updateEnemies(float dt) {
         for (Enemy e : enemies) {
             if (e.dead) continue;
+            if (e.peaceful) {
+                float fdx = e.x - p.x, fdy = e.y - p.y, fd = len(fdx, fdy);
+                if (fd < 320f && fd > 0.001f) {
+                    e.wx = fdx / fd;
+                    e.wy = fdy / fd;
+                    e.x += e.wx * e.speed * dt;
+                    e.y += e.wy * e.speed * dt;
+                } else {
+                    e.wanderT -= dt;
+                    if (e.wanderT <= 0f) {
+                        double a = rnd.nextDouble() * Math.PI * 2.0;
+                        boolean rest = rnd.nextFloat() < 0.4f;
+                        e.wx = rest ? 0f : (float) Math.cos(a);
+                        e.wy = rest ? 0f : (float) Math.sin(a);
+                        e.wanderT = 2f + rnd.nextFloat() * 3f;
+                    }
+                    e.x += e.wx * e.speed * 0.35f * dt;
+                    e.y += e.wy * e.speed * 0.35f * dt;
+                }
+                continue;
+            }
             float dx = p.x - e.x, dy = p.y - e.y;
             float d = len(dx, dy);
             float aggro = e.boss ? 700f : 380f;
@@ -432,7 +496,7 @@ public final class GameState {
                 e.x += e.wx * e.speed * 0.4f * dt;
                 e.y += e.wy * e.speed * 0.4f * dt;
             }
-            if (d < e.radius + PLAYER_R && e.atkCd <= 0f) {
+            if (d < e.radius + PLAYER_R && e.atkCd <= 0f && p.jumpY < 0.5f) {
                 e.atkCd = 1.0f;
                 hurtPlayer(e);
             }
@@ -476,17 +540,136 @@ public final class GameState {
         }
     }
 
+    // ------------------------------------------------------------------ mundos, NPCs e portais
+
+    public static final float PORTAL_X = 700f;
+
+    private void say(Npc n, String s) {
+        dialogWho = n.name;
+        dialog = s;
+        dialogTime = 6f;
+    }
+
+    public void spawnVillage() {
+        npcs.clear();
+        npcs.add(new Npc(Npc.ALDEAO, "Aldeão Tomás", -260f, 200f));
+        npcs.add(new Npc(Npc.MERCADOR, "Mercadora Bia", 260f, 180f));
+        npcs.add(new Npc(Npc.GUARDA, "Guarda Rui", 0f, -320f));
+        npcs.add(new Npc(Npc.ANCIA, "Anciã Dora", -220f, -240f));
+    }
+
+    private void updateNpcs(float dt) {
+        nearNpc = null;
+        float best = 140f;
+        for (Npc n : npcs) {
+            float dp = len(n.x - p.x, n.y - p.y);
+            if (dp < best) {
+                best = dp;
+                nearNpc = n;
+            }
+            n.wait -= dt;
+            if (n.wait <= 0f) {
+                n.tx = n.homeX + (rnd.nextFloat() - 0.5f) * 300f;
+                n.ty = n.homeY + (rnd.nextFloat() - 0.5f) * 300f;
+                n.wait = 3f + rnd.nextFloat() * 5f;
+            }
+            float dx = n.tx - n.x, dy = n.ty - n.y, d = len(dx, dy);
+            if (d > 5f && dp > 160f) {
+                n.x += dx / d * 40f * dt;
+                n.y += dy / d * 40f * dt;
+            }
+        }
+    }
+
+    private void talkTo(Npc n) {
+        switch (n.type) {
+            case Npc.MERCADOR:
+                if (p.hp >= p.maxHp() - 1f) {
+                    say(n, "Você está inteiro! Volte quando se ferir.");
+                } else if (p.gold >= 100) {
+                    p.gold -= 100;
+                    p.hp = p.maxHp();
+                    say(n, "Poção servida! (-100 de ouro)");
+                } else {
+                    say(n, "Cura custa 100 de ouro.");
+                }
+                break;
+            case Npc.GUARDA:
+                if (world < Worlds.COUNT - 1) {
+                    say(n, "Portal azul (direita): próximo mundo, nível " + Worlds.REQ_LEVEL[world + 1]
+                            + ".|Portal verde (esquerda): voltar.");
+                } else {
+                    say(n, "Este é o último mundo.|Portal verde (esquerda): voltar.");
+                }
+                break;
+            case Npc.ANCIA:
+                p.atkBuff = 1.25f;
+                p.buffTime = 60f;
+                say(n, "Que os ventos te abençoem!|Ataque +25% por 60 s.");
+                break;
+            default:
+                if (questTarget == 0) {
+                    questTarget = p.kills + 15;
+                    questReward = 300L * (world + 1);
+                    say(n, "Derrote 15 criaturas e|eu te pago " + questReward + " de ouro.");
+                } else if (p.kills >= questTarget) {
+                    p.gold += questReward;
+                    p.xp += questReward / 2;
+                    questTarget = 0;
+                    say(n, "Obrigado, herói! +" + questReward + " de ouro.");
+                } else {
+                    say(n, "Faltam " + (questTarget - p.kills) + " criaturas.");
+                }
+                break;
+        }
+    }
+
+    private void portals() {
+        if (world < Worlds.COUNT - 1 && len(p.x - PORTAL_X, p.y) < 60f) {
+            if (p.level >= Worlds.REQ_LEVEL[world + 1]) {
+                switchWorld(world + 1);
+            } else if (portalMsg <= 0f) {
+                toast("O portal exige nível " + Worlds.REQ_LEVEL[world + 1]);
+                portalMsg = 3f;
+            }
+        } else if (world > 0 && len(p.x + PORTAL_X, p.y) < 60f) {
+            switchWorld(world - 1);
+        }
+    }
+
+    private void switchWorld(int w) {
+        boolean up = w > world;
+        world = w;
+        Terrain.world = w;
+        p.x = up ? -PORTAL_X + 250f : PORTAL_X - 250f;
+        p.y = 0f;
+        enemies.clear();
+        shots.clear();
+        boss = null;
+        p.invuln = 1.5f;
+        for (int i = 0; i < zoneKills.length; i++) zoneKills[i] = 0;
+        spawnVillage();
+        toast("Mundo " + (w + 1) + ": " + Worlds.NAMES[w]);
+    }
+
+    private void spawnAnimal(int zone) {
+        double ang = rnd.nextDouble() * Math.PI * 2.0;
+        float d = 300f + rnd.nextFloat() * 300f;
+        float x = p.x + (float) Math.cos(ang) * d, y = p.y + (float) Math.sin(ang) * d;
+        enemies.add(Enemy.animal(10 + rnd.nextInt(3), x, y, Worlds.LEVEL_OFFSET[world] + zone * 10 + 1));
+    }
+
     // ------------------------------------------------------------------ save / load
 
     public String save() {
         return "v=1;race=" + p.race.id + ";stage=" + p.stage + ";level=" + p.level + ";xp=" + p.xp
                 + ";gold=" + p.gold + ";kills=" + p.kills + ";boss=" + p.bossKills
-                + ";deaths=" + deaths;
+                + ";deaths=" + deaths + ";world=" + world;
     }
 
     public boolean load(String s) {
         try {
-            long race = -1, stage = 1, level = 1, xp = 0, gold = 0, kills = 0, bossK = 0, deathsV = 0;
+            long race = -1, stage = 1, level = 1, xp = 0, gold = 0, kills = 0, bossK = 0, deathsV = 0, worldV = 0;
             for (String part : s.split(";")) {
                 String[] kv = part.split("=");
                 if (kv.length != 2) continue;
@@ -500,6 +683,7 @@ public final class GameState {
                     case "kills": kills = v; break;
                     case "boss": bossK = v; break;
                     case "deaths": deathsV = v; break;
+                    case "world": worldV = v; break;
                     default: break;
                 }
             }
@@ -512,6 +696,9 @@ public final class GameState {
             p.kills = (int) Math.max(0, kills);
             p.bossKills = (int) Math.max(0, bossK);
             deaths = (int) Math.max(0, deathsV);
+            world = (int) Math.max(0, Math.min(Worlds.COUNT - 1, worldV));
+            Terrain.world = world;
+            spawnVillage();
             p.x = 0f;
             p.y = 0f;
             p.hp = p.maxHp();

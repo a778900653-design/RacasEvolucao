@@ -1,5 +1,8 @@
 package com.racas.evolucao;
 
+import android.content.res.AssetManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.opengl.GLES30;
 import android.opengl.GLSurfaceView;
 import android.opengl.Matrix;
@@ -9,16 +12,20 @@ import com.racas.evolucao.game.Fx;
 import com.racas.evolucao.game.FloatText;
 import com.racas.evolucao.game.GameState;
 import com.racas.evolucao.game.Player;
+import com.racas.evolucao.game.Npc;
 import com.racas.evolucao.game.Projectile;
 import com.racas.evolucao.game.Race;
 import com.racas.evolucao.game.Terrain;
+import com.racas.evolucao.game.Worlds;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Calendar;
+import java.util.HashMap;
+import java.io.InputStream;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -26,7 +33,34 @@ import javax.microedition.khronos.opengles.GL10;
 /** Mundo 3D aberto em OpenGL ES 3: terreno procedural, céu, água, props instanciados e personagens. */
 public final class Renderer3D implements GLSurfaceView.Renderer {
     private static final int SPHERE = 0, CYL = 1, CONE = 2, DISC = 3, PINE = 4, TREE = 5, ROCK = 6,
-            CACTUS = 7, SPIRE = 8, CRYSTAL = 9, NM = 10;
+            CACTUS = 7, SPIRE = 8, CRYSTAL = 9, BUSH = 10, FLOWER = 11, PALM = 12, DEAD = 13, BIRCH = 14,
+            G_CHAR = 15, G_CLOUD = 16, G_GRASS = 17, G_COIN = 18, G_FLAG = 19, G_ISLE = 20, NM = 21;
+    // tintura das folhas por mundo (esmeralda, gelo, rubro)
+    private static final float[][] LEAF = {{1f, 1f, 1f}, {3f, 2f, 3f}, {4.2f, 0.5f, 0.4f}};
+    // cor do inimigo por mundo
+    private static final float[][] WT = {{1f, 1f, 1f}, {0.65f, 0.9f, 1.3f}, {1.4f, 0.7f, 0.65f}};
+    // água: r,g,b,emissivo,alpha
+    private static final float[][] WATERC = {{0.06f, 0.30f, 0.38f, 0f, 0.72f}, {0.35f, 0.58f, 0.72f, 0.1f, 0.85f},
+            {0.95f, 0.28f, 0.05f, 0.9f, 0.95f}};
+    private static final float[][] ROCKT = {{0.52f, 0.50f, 0.48f}, {0.62f, 0.72f, 0.85f}, {0.34f, 0.18f, 0.14f}};
+    // tabelas de props: [mundo][zona] = {tipo, probabilidade acumulada}; tipo -1 = rocha
+    private static final float[][][][] PT = {
+        {{{TREE, .09f}, {BIRCH, .14f}, {BUSH, .22f}, {-1, .25f}},
+         {{PINE, .40f}, {TREE, .52f}, {BUSH, .60f}, {-1, .65f}},
+         {{CACTUS, .07f}, {DEAD, .12f}, {-1, .20f}},
+         {{-1, .20f}, {SPIRE, .28f}, {DEAD, .34f}},
+         {{CRYSTAL, .14f}, {-1, .22f}, {DEAD, .25f}}},
+        {{{PINE, .14f}, {-1, .20f}, {DEAD, .23f}},
+         {{PINE, .45f}, {BIRCH, .50f}, {-1, .55f}},
+         {{-1, .12f}, {CRYSTAL, .18f}},
+         {{-1, .20f}, {CRYSTAL, .28f}},
+         {{CRYSTAL, .16f}, {-1, .24f}}},
+        {{{DEAD, .08f}, {-1, .16f}, {SPIRE, .19f}},
+         {{DEAD, .12f}, {TREE, .17f}, {-1, .25f}},
+         {{CACTUS, .06f}, {DEAD, .11f}, {-1, .21f}},
+         {{SPIRE, .12f}, {-1, .32f}},
+         {{CRYSTAL, .10f}, {SPIRE, .18f}, {-1, .28f}}}};
+    private static final float[] GRASSP = {0.60f, 0.35f, 0f, 0.05f, 0f};
     private static final float K = Terrain.K;
     private static final int N = 128;
     private static final float TCELL = 2.5f;
@@ -42,7 +76,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
             layout(location=4) in vec3 iSc;
             layout(location=5) in vec4 iCE;
             layout(location=6) in float iA;
-            uniform mat4 uVP;
+            uniform mat4 uVP; uniform vec3 uLeaf;
             out vec3 vN; out vec3 vC; out vec3 vW; out float vE; out float vA;
             void main(){
               float c=cos(iPY.w), s=sin(iPY.w);
@@ -51,7 +85,8 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
               n=vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
               vec3 w=p+iPY.xyz;
               gl_Position=uVP*vec4(w,1.0);
-              vN=n; vC=aCol*iCE.rgb; vW=w; vE=iCE.a; vA=iA;
+              vec3 gain=mix(vec3(1.0),uLeaf,step(aCol.r*1.05,aCol.g));
+              vN=n; vC=aCol*iCE.rgb*gain; vW=w; vE=iCE.a; vA=iA;
             }
             """;
     private static final String FS = """
@@ -192,6 +227,33 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
             lathe(pr, py, nr, ny, segs, cr, cg, cb, ox, cy, oz);
         }
 
+        void ellip(float cx, float cy, float cz, float sx, float sy, float sz, float yaw,
+                   float cr, float cg, float cb, int segs, int stacks) {
+            int base = vc;
+            float c = (float) Math.cos(yaw), s = (float) Math.sin(yaw);
+            for (int i = 0; i <= stacks; i++) {
+                double a = -Math.PI / 2 + Math.PI * i / stacks;
+                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                for (int k = 0; k <= segs; k++) {
+                    double th = Math.PI * 2.0 * k / segs;
+                    float nx = ca * (float) Math.cos(th), nz = ca * (float) Math.sin(th), ny = sa;
+                    float px = nx * sx, py = ny * sy, pz = nz * sz;
+                    float qx = nx / sx, qy = ny / sy, qz = nz / sz;
+                    float ql = (float) Math.sqrt(qx * qx + qy * qy + qz * qz);
+                    qx /= ql; qy /= ql; qz /= ql;
+                    vert(cx + c * px + s * pz, cy + py, cz - s * px + c * pz,
+                            c * qx + s * qz, qy, -s * qx + c * qz, cr, cg, cb);
+                }
+            }
+            for (int i = 0; i < stacks; i++) {
+                for (int k = 0; k < segs; k++) {
+                    int a = base + i * (segs + 1) + k, d = a + segs + 1;
+                    tri(a, d, a + 1);
+                    tri(a + 1, d, d + 1);
+                }
+            }
+        }
+
         void cyl(float R, float H, float y0, float cr, float cg, float cb, float ox, float oz, int segs) {
             lathe(new float[]{0, R, R, R, R, 0}, new float[]{0, 0, 0, H, H, H},
                     new float[]{0, 0, 1, 1, 0, 0}, new float[]{-1, -1, 0, 0, 1, 1},
@@ -225,6 +287,12 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     private final float[] tmpv = new float[4], tmpo = new float[4], col3 = new float[3];
     private float lpx, lpz, animT;
     private boolean moving;
+    private float tR = 1f, tG = 1f, tB = 1f;
+    private int uLeafLoc;
+    private int lastWorld = -1;
+    private final ArrayList<float[]> isles = new ArrayList<>();
+    private final HashMap<Enemy, Float> yawMap = new HashMap<>();
+    private final HashMap<Npc, Float> npcYaw = new HashMap<>();
 
     private final float[] sunL = new float[3], sunCol = new float[3], ambTop = new float[3], ambBot = new float[3],
             fogCol = new float[3], zen = new float[3], hor = new float[3], skySun = new float[3], skySunCol = new float[3];
@@ -311,6 +379,54 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         return makeMesh(b.v, b.vc * 9, b.idx, b.ic, false);
     }
 
+    /** Carrega um .glb de assets/models (null se falhar). mode 0: altura vira 1; mode 1: maior largura vira 1. */
+    private Mesh loadGlb(AssetManager am, String name, Bitmap tex, int mode, boolean faceFix) {
+        try {
+            Glb.Model gm = Glb.load(am, "models/" + name + ".glb", tex);
+            float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, z0 = 1e9f, z1 = -1e9f;
+            for (Glb.Part pt : gm.parts) {
+                for (int i = 0; i < pt.vc; i++) {
+                    float x = pt.v[i * 9] + pt.tx, y = pt.v[i * 9 + 1] + pt.ty, z = pt.v[i * 9 + 2] + pt.tz;
+                    if (faceFix) {
+                        float t = x;
+                        x = z;
+                        z = -t;
+                    }
+                    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+                    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+                    z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+                }
+            }
+            float ref = mode == 0 ? (y1 - y0) : Math.max(x1 - x0, z1 - z0);
+            float k = 1f / Math.max(ref, 1e-4f), cx = (x0 + x1) / 2f, cz = (z0 + z1) / 2f;
+            MB b = new MB();
+            for (Glb.Part pt : gm.parts) {
+                int base = b.vc;
+                for (int i = 0; i < pt.vc; i++) {
+                    float x = pt.v[i * 9] + pt.tx, y = pt.v[i * 9 + 1] + pt.ty, z = pt.v[i * 9 + 2] + pt.tz;
+                    float nx = pt.v[i * 9 + 3], ny = pt.v[i * 9 + 4], nz = pt.v[i * 9 + 5];
+                    if (faceFix) {
+                        float t = x;
+                        x = z;
+                        z = -t;
+                        t = nx;
+                        nx = nz;
+                        nz = -t;
+                    }
+                    b.vert((x - cx) * k, (y - y0) * k, (z - cz) * k, nx, ny, nz,
+                            pt.v[i * 9 + 6], pt.v[i * 9 + 7], pt.v[i * 9 + 8]);
+                }
+                for (int i = 0; i + 2 < pt.ic; i += 3) {
+                    b.tri(base + (pt.idx[i] & 0xFFFF), base + (pt.idx[i + 1] & 0xFFFF), base + (pt.idx[i + 2] & 0xFFFF));
+                }
+            }
+            if (b.vc > 65000) return null;
+            return fromMB(b);
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     @Override
     public void onSurfaceCreated(GL10 g, EGLConfig c) {
         progMain = program(VS, FS);
@@ -365,6 +481,49 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         m.cone(0.6f, 3.6f, 0f, 0.60f, 0.35f, 0.95f, 0, 0, 5);
         m.cone(0.4f, 2.4f, 0f, 0.45f, 0.25f, 0.85f, 0.7f, 0.2f, 5);
         mesh[CRYSTAL] = fromMB(m);
+        m = new MB(); // arbusto
+        m.ellip(0f, 0.45f, 0f, 0.9f, 0.6f, 0.9f, 0f, 0.20f, 0.45f, 0.16f, 8, 5);
+        m.ellip(0.6f, 0.35f, 0.3f, 0.6f, 0.45f, 0.6f, 0f, 0.25f, 0.52f, 0.18f, 8, 4);
+        m.ellip(-0.5f, 0.3f, -0.4f, 0.55f, 0.4f, 0.55f, 0f, 0.18f, 0.40f, 0.14f, 8, 4);
+        mesh[BUSH] = fromMB(m);
+        m = new MB(); // flor
+        m.cyl(0.03f, 0.5f, 0f, 0.20f, 0.50f, 0.20f, 0, 0, 5);
+        m.ball(0.13f, 0.58f, 1f, 1f, 1f, 0, 0, 6, 4);
+        mesh[FLOWER] = fromMB(m);
+        m = new MB(); // palmeira
+        m.ellip(0f, 1.6f, 0f, 0.28f, 1.7f, 0.28f, 0f, 0.55f, 0.42f, 0.25f, 6, 5);
+        m.ellip(0.35f, 4.2f, 0f, 0.26f, 1.3f, 0.26f, 0f, 0.55f, 0.42f, 0.25f, 6, 5);
+        for (int i = 0; i < 7; i++) {
+            float an = i * 0.8976f;
+            m.ellip(0.7f + (float) Math.cos(an) * 1.3f, 5.3f, (float) Math.sin(an) * 1.3f,
+                    1.5f, 0.10f, 0.32f, -an, 0.18f, 0.52f, 0.16f, 6, 3);
+        }
+        mesh[PALM] = fromMB(m);
+        m = new MB(); // árvore morta
+        m.cyl(0.25f, 3.6f, 0f, 0.34f, 0.28f, 0.22f, 0, 0, 6);
+        m.ellip(0.7f, 2.7f, 0f, 0.9f, 0.10f, 0.10f, 0f, 0.34f, 0.28f, 0.22f, 5, 3);
+        m.ellip(-0.6f, 3.1f, 0.3f, 0.8f, 0.10f, 0.10f, 0.8f, 0.34f, 0.28f, 0.22f, 5, 3);
+        m.ellip(0.1f, 3.9f, -0.5f, 0.7f, 0.09f, 0.09f, -1.0f, 0.34f, 0.28f, 0.22f, 5, 3);
+        mesh[DEAD] = fromMB(m);
+        m = new MB(); // vidoeiro
+        m.cyl(0.22f, 3.4f, 0f, 0.86f, 0.85f, 0.80f, 0, 0, 7);
+        m.ball(1.6f, 3.9f, 0.50f, 0.70f, 0.28f, 0, 0, 9, 5);
+        m.ball(1.1f, 4.8f, 0.55f, 0.75f, 0.30f, 0.5f, 0.3f, 8, 5);
+        mesh[BIRCH] = fromMB(m);
+        AssetManager am = hud.getContext().getAssets();
+        Bitmap tex = null;
+        try (InputStream is = am.open("models/colormap.png")) {
+            tex = BitmapFactory.decodeStream(is);
+        } catch (Exception ex) {
+            tex = null;
+        }
+        mesh[G_CHAR] = loadGlb(am, "character", tex, 0, true);
+        mesh[G_CLOUD] = loadGlb(am, "cloud", tex, 1, false);
+        mesh[G_GRASS] = loadGlb(am, "grass", tex, 0, false);
+        mesh[G_COIN] = loadGlb(am, "coin", tex, 0, false);
+        mesh[G_FLAG] = loadGlb(am, "flag", tex, 0, false);
+        mesh[G_ISLE] = loadGlb(am, "platform-grass-large-round", tex, 1, false);
+        uLeafLoc = GLES30.glGetUniformLocation(progMain, "uLeaf");
 
         // terreno: índices estáticos, vértices dinâmicos
         short[] idx = new short[N * N * 6];
@@ -420,7 +579,11 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     }
 
     private void rebuildProps(float px, float pz) {
-        for (int t = PINE; t < NM; t++) op[t].n = 0;
+        for (int t = PINE; t <= BIRCH; t++) op[t].n = 0;
+        op[G_GRASS].n = 0;
+        op[G_ISLE].n = 0;
+        isles.clear();
+        int wd = Terrain.world;
         int cx = (int) Math.floor(px / CELL), cz = (int) Math.floor(pz / CELL);
         propCx = cx;
         propCz = cz;
@@ -430,30 +593,58 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                 float wx = (ci + Terrain.rand(ci, cj, 1)) * CELL, wz = (cj + Terrain.rand(ci, cj, 2)) * CELL;
                 if (wx * wx + wz * wz < 1600f) continue;
                 float y = Terrain.height(wx, wz);
-                if (y < 0.4f) continue;
                 float r = Terrain.rand(ci, cj, 3), sc = 0.8f + Terrain.rand(ci, cj, 4) * 0.9f;
                 float yaw = Terrain.rand(ci, cj, 5) * 6.2832f, tint = 0.85f + Terrain.rand(ci, cj, 6) * 0.3f;
-                switch (Terrain.zoneAt(wx, wz)) {
-                    case 0:
-                        if (r < 0.10f) op[TREE].add(wx, y, wz, yaw, sc, sc, sc, tint, tint, tint, 0f, 1f);
-                        else if (r < 0.14f) rock(wx, y, wz, yaw, sc, 1f, 1f, 1f);
-                        break;
-                    case 1:
-                        if (r < 0.55f) op[PINE].add(wx, y, wz, yaw, sc, sc * 1.2f, sc, tint, tint, tint, 0f, 1f);
-                        else if (r < 0.62f) rock(wx, y, wz, yaw, sc, 0.9f, 1f, 0.9f);
-                        break;
-                    case 2:
-                        if (r < 0.10f) op[CACTUS].add(wx, y, wz, yaw, sc, sc, sc, tint, tint, tint, 0f, 1f);
-                        else if (r < 0.18f) rock(wx, y, wz, yaw, sc, 1.5f, 1.2f, 0.8f);
-                        break;
-                    case 3:
-                        if (r < 0.22f) rock(wx, y, wz, yaw, sc * 1.2f, 0.45f, 0.38f, 0.36f);
-                        else if (r < 0.30f) op[SPIRE].add(wx, y, wz, yaw, sc, sc, sc, 1f, 1f, 1f, 0.35f, 1f);
-                        break;
-                    default:
-                        if (r < 0.14f) op[CRYSTAL].add(wx, y, wz, yaw, sc, sc * 1.3f, sc, 1f, 1f, 1f, 0.7f, 1f);
-                        else if (r < 0.22f) rock(wx, y, wz, yaw, sc, 0.5f, 0.45f, 0.6f);
-                        break;
+                if (y < 0.4f) continue;
+                int zn = Terrain.zoneAt(wx, wz);
+                if (wd == 0 && zn == 0 && y < 2.2f && r < 0.18f) {
+                    op[PALM].add(wx, y, wz, yaw, sc, sc, sc, tint, tint, tint, 0f, 1f);
+                    continue;
+                }
+                float[][] tab = PT[wd][zn];
+                for (float[] e : tab) {
+                    if (r >= e[1]) continue;
+                    int t = (int) e[0];
+                    if (t == -1) {
+                        float[] rt = ROCKT[wd];
+                        rock(wx, y, wz, yaw, sc * (zn == 3 ? 1.2f : 1f), rt[0] * tint, rt[1] * tint, rt[2] * tint);
+                    } else {
+                        float em = (t == SPIRE) ? 0.35f : (t == CRYSTAL ? 0.7f : 0f);
+                        float vs = (t == PINE) ? 1.2f : (t == CRYSTAL ? 1.3f : 1f);
+                        op[t].add(wx, y, wz, yaw, sc, sc * vs, sc, em > 0 ? 1f : tint, em > 0 ? 1f : tint,
+                                em > 0 ? 1f : tint, em, 1f);
+                    }
+                    break;
+                }
+                // ilhas flutuantes raras (decoração) – sempre acima das nuvens baixas
+                if (Terrain.rand(ci, cj, 9) < 0.012f && y > 0.5f) {
+                    float iy = y + 16f + Terrain.rand(ci, cj, 10) * 14f, isz = 5f + Terrain.rand(ci, cj, 11) * 5f;
+                    op[G_ISLE].add(wx, iy, wz, yaw, isz, isz * 0.7f, isz, 1f, 1f, 1f, 0f, 1f);
+                    isles.add(new float[]{wx, iy + isz * 0.35f, wz});
+                }
+            }
+        }
+        // grama e flores (grade mais densa)
+        final float GC = 3f;
+        int gx = (int) Math.floor(px / GC), gz = (int) Math.floor(pz / GC);
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                int ci = gx + dx, cj = gz + dz;
+                float r = Terrain.rand(ci, cj, 21);
+                float wx = (ci + Terrain.rand(ci, cj, 22)) * GC, wz = (cj + Terrain.rand(ci, cj, 23)) * GC;
+                float prob;
+                int zn = Terrain.zoneAt(wx, wz);
+                prob = wd == 1 ? 0f : GRASSP[zn] * (wd == 2 ? 0.3f : 1f);
+                if (prob <= 0f || r > prob) continue;
+                float y = Terrain.height(wx, wz);
+                if (y < 0.5f) continue;
+                float sc = 0.7f + Terrain.rand(ci, cj, 24) * 0.9f, yaw = Terrain.rand(ci, cj, 25) * 6.2832f;
+                if (wd == 0 && zn == 0 && Terrain.rand(ci, cj, 26) < 0.25f) {
+                    int c = (int) (Terrain.rand(ci, cj, 27) * 4f);
+                    float[][] fc = {{1f, 0.9f, 0.3f}, {1f, 0.45f, 0.65f}, {0.8f, 0.7f, 1f}, {1f, 1f, 1f}};
+                    op[FLOWER].add(wx, y, wz, yaw, 1.2f, 1.2f, 1.2f, fc[c][0], fc[c][1], fc[c][2], 0.15f, 1f);
+                } else {
+                    op[G_GRASS].add(wx, y, wz, yaw, sc * 0.6f, sc * 0.9f, sc * 0.6f, 1f, 1f, 1f, 0f, 1f);
                 }
             }
         }
@@ -472,8 +663,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     }
 
     private void atmosphere(float px, float pz) {
-        Calendar cal = Calendar.getInstance();
-        float hour = cal.get(Calendar.HOUR_OF_DAY) + cal.get(Calendar.MINUTE) / 60f;
+        float hour = gs.hour;
         float t = ((hour + 18f) % 24f) / 12f;
         float elev = t <= 1f ? (float) Math.sin(t * Math.PI) : -(float) Math.sin((t - 1f) * Math.PI);
         float el = (float) Math.asin(elev * 0.95f), az = (float) (Math.PI * t);
@@ -498,8 +688,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         mix(tmp3, hor, gray, over);
         System.arraycopy(tmp3, 0, hor, 0, 3);
         float[] tint = new float[3];
-        for (int i = 0; i < 3; i++) tint[i] = Terrain.lerpZone(new float[]{Terrain.TINT[0][i], Terrain.TINT[1][i],
-                Terrain.TINT[2][i], Terrain.TINT[3][i], Terrain.TINT[4][i]}, zt) * (0.2f + 0.8f * dayF);
+        for (int i = 0; i < 3; i++) tint[i] = Terrain.tintAt(zt, i) * (0.2f + 0.8f * dayF);
         mix(tmp3, hor, tint, 0.35f);
         System.arraycopy(tmp3, 0, hor, 0, 3);
         mix(tmp3, zen, tint, 0.25f);
@@ -525,7 +714,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         for (int i = 0; i < 3; i++) ambTop[i] *= 1f - 0.35f * over;
         float[] abN = {0.02f, 0.02f, 0.03f}, abD = {0.20f, 0.17f, 0.12f};
         mix(ambBot, abN, abD, dayF);
-        fogDen = 0.01f * (1f + 1.2f * Weather.fog + 0.6f * Weather.rain + 0.15f * over);
+        fogDen = 0.01f * (1f + 1.2f * Weather.fog + 0.6f * Weather.rain + 0.15f * over) * (Terrain.world == 2 ? 1.3f : 1f);
     }
 
     private boolean project(float x, float y, float z, float[] out) {
@@ -541,7 +730,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                       float r, float g, float b, float e, float a) {
         float c = (float) Math.cos(byaw), s = (float) Math.sin(byaw);
         float wx = bx + (c * ox + s * oz) * bs, wz = bz + (-s * ox + c * oz) * bs, wy = by + oy * bs;
-        (a < 0.99f ? tr : op)[m].add(wx, wy, wz, byaw, sx * bs, sy * bs, sz * bs, r, g, b, e, a);
+        (a < 0.99f ? tr : op)[m].add(wx, wy, wz, byaw, sx * bs, sy * bs, sz * bs, r * tR, g * tG, b * tB, e, a);
     }
 
     private static float rc(int argb, int shift) {
@@ -551,13 +740,24 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     private void buildScene(float dt) {
         Player p = gs.p;
         hud.labels.clear();
+        tR = 1f; tG = 1f; tB = 1f;
         for (int i = 0; i < 4; i++) {
             op[i].n = 0;
             tr[i].n = 0;
         }
+        op[G_CHAR].n = 0;
+        op[G_CLOUD].n = 0;
+        op[G_COIN].n = 0;
+        op[G_FLAG].n = 0;
+        if (lastWorld != gs.world) {
+            lastWorld = gs.world;
+            Terrain.world = gs.world;
+            terrOx = Integer.MIN_VALUE;
+            propCx = Integer.MIN_VALUE;
+        }
         boolean has = p.hasRace();
         float px = has ? p.x * K : 0f, pz = has ? p.y * K : 0f;
-        float py = Terrain.height(px, pz);
+        float py = Terrain.height(px, pz) + (has ? p.jumpY : 0f);
         float yaw = has ? hud.camYaw : time * 0.08f - 1.57f;
 
         float sp = (float) Math.hypot(px - lpx, pz - lpz) / Math.max(dt, 0.001f);
@@ -595,10 +795,27 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
 
         drawPlayer(p, px, py, pz);
         float[] sc = new float[2];
+        drawSkyStuff(px, pz);
+        for (Npc n : gs.npcs) {
+            float nx = n.x * K, nz = n.y * K, ny = Terrain.height(nx, nz);
+            drawNpc(n, nx, ny, nz, p);
+            if (project(nx, ny + 2.7f, nz, sc)) {
+                hud.labels.add(new GameView.Label(sc[0], sc[1], 0f, n.name, 0xFFFFF080));
+                if (gs.nearNpc == n) hud.labels.add(new GameView.Label(sc[0], sc[1] - 14f, 0f, "[FALAR]", 0xFF80FF80));
+            }
+        }
+        drawPortals(p, sc);
         for (Enemy e : gs.enemies) {
             if (e.dead) continue;
             float ex = e.x * K, ez = e.y * K, ey = Terrain.height(ex, ez);
-            drawEnemy(e, ex, ey, ez, p);
+            if (e.kind >= 10) {
+                drawAnimal(e, ex, ey, ez);
+            } else {
+                tR = WT[gs.world][0]; tG = WT[gs.world][1]; tB = WT[gs.world][2];
+                drawEnemy(e, ex, ey, ez, p);
+                tR = 1f; tG = 1f; tB = 1f;
+            }
+            if (e.peaceful && e.hp >= e.maxHp) continue;
             if (project(ex, ey + e.radius * K * 2.8f + 0.9f, ez, sc)) {
                 hud.labels.add(new GameView.Label(sc[0], sc[1], Math.max(0f, e.hp / e.maxHp), null, e.boss ? 0xFFFF3030 : 0xFFE04040));
                 if (e.boss) hud.labels.add(new GameView.Label(sc[0], sc[1] - 6f, 0f, e.name, 0xFFFFFFFF));
@@ -630,7 +847,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         byaw = (float) Math.atan2(-p.faceY, p.faceX);
         float cr = rc(p.race.color, 16), cg = rc(p.race.color, 8), cb = rc(p.race.color, 0);
         float sw = moving ? (float) Math.sin(animT) * 0.25f : 0f;
-        part(DISC, 0, 0.06f, 0, 0.8f, 1f, 0.8f, 0f, 0f, 0f, 0f, 0.35f);
+        part(DISC, 0, 0.06f - p.jumpY, 0, 0.8f, 1f, 0.8f, 0f, 0f, 0f, 0f, 0.35f);
         part(CYL, sw, 0f, 0.2f, 0.15f, 0.85f, 0.15f, 0.15f, 0.15f, 0.22f, 0f, 1f);
         part(CYL, -sw, 0f, -0.2f, 0.15f, 0.85f, 0.15f, 0.15f, 0.15f, 0.22f, 0f, 1f);
         part(CYL, 0, 0.8f, 0, 0.40f, 0.95f, 0.30f, cr, cg, cb, 0f, 1f);
@@ -730,10 +947,184 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         }
     }
 
+    private static float hash1(int i, int k) {
+        float v = (float) Math.sin(i * 12.9898 + k * 78.233) * 43758.5453f;
+        return v - (float) Math.floor(v);
+    }
+
+    /** Nuvens (modelo Kenney), pássaros e moedas flutuantes sobre as ilhas. */
+    private void drawSkyStuff(float px, float pz) {
+        float over = Math.max(Weather.cloud, Weather.rain);
+        int nc = 5 + (int) (14 * over);
+        float span = 500f, wdrift = time * (2f + Weather.wind * 0.25f);
+        float lum = 0.30f + 0.70f * dayF, dark = 1f - 0.45f * over;
+        for (int i = 0; i < nc; i++) {
+            float bx0 = hash1(i, 1) * span, bz0 = hash1(i, 2) * span;
+            float x = ((bx0 + wdrift - px) % span + span) % span - span / 2f + px;
+            float z = ((bz0 - pz) % span + span) % span - span / 2f + pz;
+            float sz = 38f + hash1(i, 3) * 40f;
+            float c = lum * dark;
+            op[G_CLOUD].add(x, 80f + hash1(i, 4) * 25f, z, hash1(i, 5) * 6.28f, sz, sz * 0.45f, sz * 0.8f,
+                    c, c, Math.min(1f, c * 1.05f), 0.35f, 1f);
+        }
+        // pássaros em círculo (só de dia)
+        if (dayF > 0.35f && Terrain.world != 2) {
+            for (int i = 0; i < 6; i++) {
+                float an = time * (0.25f + 0.05f * i) + i * 1.05f, rad = 22f + 7f * i;
+                float x = px + (float) Math.cos(an) * rad, z = pz + (float) Math.sin(an) * rad;
+                float y = Terrain.height(x, z) + 14f + 3f * (float) Math.sin(time * 0.7f + i);
+                bx = x; by = y; bz = z; bs = 1f;
+                byaw = -(an + 1.5708f);
+                float flap = (float) Math.sin(time * 9f + i) * 0.5f;
+                part(SPHERE, 0, 0, 0, 0.35f, 0.12f, 0.12f, 0.12f, 0.12f, 0.14f, 0f, 1f);
+                part(SPHERE, 0, 0.1f + flap * 0.3f, 0.45f, 0.12f, 0.04f, 0.6f, 0.15f, 0.15f, 0.17f, 0f, 1f);
+                part(SPHERE, 0, 0.1f - flap * 0.3f, -0.45f, 0.12f, 0.04f, 0.6f, 0.15f, 0.15f, 0.17f, 0f, 1f);
+            }
+        }
+        // moedas girando sobre as ilhas flutuantes
+        for (float[] is : isles) {
+            if (Math.abs(is[0] - px) > 120f || Math.abs(is[2] - pz) > 120f) continue;
+            for (int k = 0; k < 3; k++) {
+                float an = time * 2f + k * 2.09f;
+                op[G_COIN].add(is[0] + (float) Math.cos(an) * 1.6f, is[1] + 1.4f + 0.25f * (float) Math.sin(time * 3f + k),
+                        is[2] + (float) Math.sin(an) * 1.6f, time * 3f, 0.7f, 0.7f, 0.7f, 1f, 1f, 1f, 0.6f, 1f);
+            }
+        }
+    }
+
+    private void drawHumanBase(float skinR, float skinG, float skinB, float shirtR, float shirtG, float shirtB,
+                               float legR, float legG, float legB, float sw) {
+        part(DISC, 0, 0.06f, 0, 0.7f, 1f, 0.7f, 0f, 0f, 0f, 0f, 0.35f);
+        part(CYL, sw, 0f, 0.14f, 0.13f, 0.85f, 0.13f, legR, legG, legB, 0f, 1f);
+        part(CYL, -sw, 0f, -0.14f, 0.13f, 0.85f, 0.13f, legR, legG, legB, 0f, 1f);
+        part(CYL, 0, 0.8f, 0, 0.30f, 0.80f, 0.25f, shirtR, shirtG, shirtB, 0f, 1f);
+        part(CYL, -sw, 0.82f, 0.38f, 0.08f, 0.65f, 0.08f, skinR, skinG, skinB, 0f, 1f);
+        part(CYL, sw, 0.82f, -0.38f, 0.08f, 0.65f, 0.08f, skinR, skinG, skinB, 0f, 1f);
+        part(SPHERE, 0, 1.78f, 0, 0.24f, 0.26f, 0.24f, skinR, skinG, skinB, 0f, 1f);
+        part(SPHERE, 0.2f, 1.82f, 0.09f, 0.04f, 0.04f, 0.04f, 0.05f, 0.05f, 0.05f, 0f, 1f);
+        part(SPHERE, 0.2f, 1.82f, -0.09f, 0.04f, 0.04f, 0.04f, 0.05f, 0.05f, 0.05f, 0f, 1f);
+    }
+
+    private void drawNpc(Npc n, float nx, float ny, float nz, Player p) {
+        float dxn = n.tx - n.x, dyn = n.ty - n.y;
+        boolean walk = Math.hypot(dxn, dyn) > 6f;
+        Float prev = npcYaw.get(n);
+        float want;
+        if (walk) want = (float) Math.atan2(-dyn, dxn);
+        else if (gs.nearNpc == n) want = (float) Math.atan2(-(p.y - n.y), p.x - n.x);
+        else want = prev != null ? prev : 0f;
+        npcYaw.put(n, want);
+        float sw = walk ? (float) Math.sin(time * 6f + (n.name.length() * 1.7f)) * 0.22f : 0f;
+        bx = nx; by = ny + (walk ? 0.04f * (float) Math.abs(Math.sin(time * 6f)) : 0f); bz = nz; bs = 1f;
+        byaw = want;
+        switch (n.type) {
+            case Npc.ALDEAO: // modelo Kenney, tingido de verde
+            case Npc.GUARDA:
+                if (mesh[G_CHAR] != null) {
+                    boolean g = n.type == Npc.GUARDA;
+                    float h = g ? 2.1f : 1.7f;
+                    part(DISC, 0, 0.06f, 0, 0.7f, 1f, 0.7f, 0f, 0f, 0f, 0f, 0.35f);
+                    op[G_CHAR].add(nx, by, nz, byaw, h, h, h, g ? 0.55f : 1f, g ? 0.7f : 1f, g ? 1.4f : 1f, 0f, 1f);
+                    if (g) part(CYL, 0.5f, 0f, 0.55f, 0.05f, 2.2f, 0.05f, 0.5f, 0.4f, 0.3f, 0f, 1f); // lança
+                    break;
+                }
+                drawHumanBase(0.9f, 0.72f, 0.58f, 0.3f, 0.5f, 0.3f, 0.3f, 0.25f, 0.2f, sw);
+                break;
+            case Npc.MERCADOR:
+                drawHumanBase(0.85f, 0.65f, 0.5f, 0.75f, 0.25f, 0.2f, 0.25f, 0.22f, 0.3f, sw);
+                part(CYL, 0, 1.95f, 0, 0.42f, 0.05f, 0.42f, 0.55f, 0.35f, 0.15f, 0f, 1f);
+                part(CYL, 0, 1.98f, 0, 0.26f, 0.28f, 0.26f, 0.55f, 0.35f, 0.15f, 0f, 1f);
+                part(CYL, -0.3f, 0.8f, -0.45f, 0.22f, 0.35f, 0.18f, 0.5f, 0.35f, 0.2f, 0f, 1f); // sacola
+                part(G_COIN, 0.5f, 1.9f + 0.1f * (float) Math.sin(time * 2f), 0f, 0.5f, 0.5f, 0.5f, 1f, 1f, 1f, 0.6f, 1f);
+                break;
+            default: // anciã
+                drawHumanBase(0.88f, 0.72f, 0.62f, 0.45f, 0.30f, 0.55f, 0.35f, 0.25f, 0.45f, sw * 0.5f);
+                part(SPHERE, -0.05f, 1.86f, 0, 0.27f, 0.22f, 0.27f, 0.85f, 0.85f, 0.88f, 0f, 1f);
+                part(SPHERE, -0.2f, 2.0f, 0, 0.12f, 0.12f, 0.12f, 0.85f, 0.85f, 0.88f, 0f, 1f);
+                part(CYL, 0.5f, 0f, 0.5f, 0.04f, 1.5f, 0.04f, 0.45f, 0.3f, 0.15f, 0f, 1f); // cajado
+                part(SPHERE, 0.5f, 1.55f, 0.5f, 0.1f, 0.1f, 0.1f, 0.6f, 0.9f, 1f, 1f, 1f);
+                break;
+        }
+    }
+
+    private void drawAnimal(Enemy e, float ex, float ey, float ez) {
+        bx = ex; by = ey; bz = ez; bs = e.radius / 12f;
+        if (e.wx != 0f || e.wy != 0f) yawMap.put(e, (float) Math.atan2(-e.wy, e.wx));
+        if (yawMap.size() > 200) yawMap.clear();
+        Float yw = yawMap.get(e);
+        byaw = yw != null ? yw : 0f;
+        boolean mv = e.wx != 0f || e.wy != 0f;
+        float sw = mv ? (float) Math.sin(time * 9f + e.x) * 0.25f : 0f;
+        part(DISC, 0, 0.06f, 0, 0.8f, 1f, 0.8f, 0f, 0f, 0f, 0f, 0.3f);
+        if (e.kind == 10) { // cervo
+            float r = 0.60f, g = 0.42f, b = 0.25f;
+            part(SPHERE, 0, 1.15f, 0, 0.8f, 0.4f, 0.32f, r, g, b, 0f, 1f);
+            part(CYL, 0.65f, 1.2f, 0, 0.14f, 0.75f, 0.14f, r, g, b, 0f, 1f);
+            part(SPHERE, 0.9f, 1.95f, 0, 0.26f, 0.2f, 0.18f, r, g, b, 0f, 1f);
+            part(CONE, 0.85f, 2.1f, 0.12f, 0.05f, 0.5f, 0.05f, 0.4f, 0.3f, 0.2f, 0f, 1f);
+            part(CONE, 0.85f, 2.1f, -0.12f, 0.05f, 0.5f, 0.05f, 0.4f, 0.3f, 0.2f, 0f, 1f);
+            part(CYL, 0.5f + sw, 0f, 0.15f, 0.06f, 0.95f, 0.06f, r * 0.8f, g * 0.8f, b * 0.8f, 0f, 1f);
+            part(CYL, 0.5f - sw, 0f, -0.15f, 0.06f, 0.95f, 0.06f, r * 0.8f, g * 0.8f, b * 0.8f, 0f, 1f);
+            part(CYL, -0.5f - sw, 0f, 0.15f, 0.06f, 0.95f, 0.06f, r * 0.8f, g * 0.8f, b * 0.8f, 0f, 1f);
+            part(CYL, -0.5f + sw, 0f, -0.15f, 0.06f, 0.95f, 0.06f, r * 0.8f, g * 0.8f, b * 0.8f, 0f, 1f);
+            part(SPHERE, -0.8f, 1.25f, 0, 0.14f, 0.12f, 0.12f, 0.95f, 0.95f, 0.9f, 0f, 1f);
+        } else if (e.kind == 11) { // coelho
+            float hop = mv ? 0.25f * (float) Math.abs(Math.sin(time * 9f + e.x)) : 0f;
+            part(SPHERE, 0, 0.45f + hop, 0, 0.55f, 0.4f, 0.35f, 0.85f, 0.82f, 0.78f, 0f, 1f);
+            part(SPHERE, 0.5f, 0.75f + hop, 0, 0.25f, 0.22f, 0.2f, 0.85f, 0.82f, 0.78f, 0f, 1f);
+            part(CYL, 0.5f, 0.85f + hop, 0.1f, 0.06f, 0.55f, 0.04f, 0.9f, 0.85f, 0.85f, 0f, 1f);
+            part(CYL, 0.5f, 0.85f + hop, -0.1f, 0.06f, 0.55f, 0.04f, 0.9f, 0.85f, 0.85f, 0f, 1f);
+            part(SPHERE, -0.55f, 0.5f + hop, 0, 0.16f, 0.16f, 0.16f, 1f, 1f, 1f, 0f, 1f);
+        } else { // raposa
+            float r = 0.92f, g = 0.46f, b = 0.12f;
+            part(SPHERE, 0, 0.75f, 0, 0.7f, 0.3f, 0.28f, r, g, b, 0f, 1f);
+            part(SPHERE, 0.75f, 0.9f, 0, 0.28f, 0.22f, 0.2f, r, g, b, 0f, 1f);
+            part(CONE, 0.75f, 1.05f, 0.12f, 0.07f, 0.28f, 0.07f, r * 0.8f, g * 0.7f, b, 0f, 1f);
+            part(CONE, 0.75f, 1.05f, -0.12f, 0.07f, 0.28f, 0.07f, r * 0.8f, g * 0.7f, b, 0f, 1f);
+            part(SPHERE, 1.0f, 0.88f, 0, 0.08f, 0.06f, 0.06f, 0.05f, 0.05f, 0.05f, 0f, 1f);
+            part(CYL, 0.4f + sw, 0f, 0.12f, 0.06f, 0.7f, 0.06f, 0.25f, 0.15f, 0.1f, 0f, 1f);
+            part(CYL, 0.4f - sw, 0f, -0.12f, 0.06f, 0.7f, 0.06f, 0.25f, 0.15f, 0.1f, 0f, 1f);
+            part(CYL, -0.4f - sw, 0f, 0.12f, 0.06f, 0.7f, 0.06f, 0.25f, 0.15f, 0.1f, 0f, 1f);
+            part(CYL, -0.4f + sw, 0f, -0.12f, 0.06f, 0.7f, 0.06f, 0.25f, 0.15f, 0.1f, 0f, 1f);
+            part(SPHERE, -0.95f, 0.8f, 0, 0.45f, 0.2f, 0.18f, r, g, b, 0f, 1f);
+            part(SPHERE, -1.3f, 0.8f, 0, 0.16f, 0.16f, 0.16f, 1f, 1f, 1f, 0f, 1f);
+        }
+    }
+
+    private void drawPortals(Player p, float[] sc) {
+        float pxm = GameStatePortalX() * K;
+        if (gs.world < Worlds.COUNT - 1) portal(pxm, 0.45f, 0.65f, 1f, "Portal: " + Worlds.NAMES[gs.world + 1] + " (Nv "
+                + Worlds.REQ_LEVEL[gs.world + 1] + ")", sc);
+        if (gs.world > 0) portal(-pxm, 0.4f, 1f, 0.55f, "Portal: " + Worlds.NAMES[gs.world - 1], sc);
+    }
+
+    private static float GameStatePortalX() {
+        return GameState.PORTAL_X;
+    }
+
+    private void portal(float x, float r, float g, float b, String label, float[] sc) {
+        float y = Terrain.height(x, 0f);
+        bx = x; by = y; bz = 0f; bs = 1f; byaw = 0f;
+        part(CYL, 0, 0f, 2.1f, 0.35f, 4.4f, 0.35f, 0.35f, 0.33f, 0.38f, 0f, 1f);
+        part(CYL, 0, 0f, -2.1f, 0.35f, 4.4f, 0.35f, 0.35f, 0.33f, 0.38f, 0f, 1f);
+        part(CYL, 0, 4.2f, 0f, 0.35f, 0.35f, 2.6f, 0.35f, 0.33f, 0.38f, 0f, 1f);
+        part(SPHERE, 0, 2.3f, 0, 0.08f, 2.0f, 1.9f, r, g, b, 1f, 0.45f + 0.1f * (float) Math.sin(time * 3f));
+        for (int i = 0; i < 8; i++) {
+            float an = time * 1.6f + i * 0.785f;
+            part(SPHERE, 0.1f, 2.3f + (float) Math.sin(an) * 1.7f, (float) Math.cos(an) * 1.6f,
+                    0.12f, 0.12f, 0.12f, r, g, b, 1f, 1f);
+        }
+        if (mesh[G_FLAG] != null) {
+            op[G_FLAG].add(x, y + 4.4f, 2.1f, 0f, 1.8f, 1.8f, 1.8f, 1f, 1f, 1f, 0f, 1f);
+            op[G_FLAG].add(x, y + 4.4f, -2.1f, 0f, 1.8f, 1.8f, 1.8f, 1f, 1f, 1f, 0f, 1f);
+        }
+        if (project(x, y + 5.5f, 0f, sc)) hud.labels.add(new GameView.Label(sc[0], sc[1], 0f, label, 0xFFFFFFFF));
+    }
+
     // ------------------------------------------------------------------ desenho
 
     private void drawInst(Mesh m, float[] a, int n) {
-        if (n == 0) return;
+        if (n == 0 || m == null) return;
         if (tmp == null || tmp.capacity() < n * 12) {
             tmp = ByteBuffer.allocateDirect(Math.max(n * 12, 4096) * 2 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         }
@@ -792,17 +1183,26 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(progMain, "uFC"), 1, fogCol, 0);
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(progMain, "uEye"), 1, eye, 0);
         GLES30.glUniform1f(GLES30.glGetUniformLocation(progMain, "uFD"), fogDen);
+        GLES30.glUniform3f(uLeafLoc, 1f, 1f, 1f);
         GLES30.glBindVertexArray(terrain.vao);
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, terrain.inst);
         GLES30.glDrawElementsInstanced(GLES30.GL_TRIANGLES, terrain.count, GLES30.GL_UNSIGNED_SHORT, 0, 1);
-        for (int i = 0; i < NM; i++) drawInst(mesh[i], op[i].a, op[i].n);
+        float[] lf = LEAF[Math.max(0, Math.min(2, Terrain.world))];
+        for (int i = 0; i < NM; i++) {
+            boolean leafy = (i >= PINE && i <= BIRCH) || i == G_GRASS;
+            if (leafy) GLES30.glUniform3f(uLeafLoc, lf[0], lf[1], lf[2]);
+            else GLES30.glUniform3f(uLeafLoc, 1f, 1f, 1f);
+            drawInst(mesh[i], op[i].a, op[i].n);
+        }
+        GLES30.glUniform3f(uLeafLoc, 1f, 1f, 1f);
 
         // transparentes: água, sombras, auras, efeitos
         GLES30.glEnable(GLES30.GL_BLEND);
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA);
         GLES30.glDepthMask(false);
         Lst water = new Lst();
-        water.add(eye[0], 0f, eye[2], 0f, 600f, 1f, 600f, 0.06f, 0.30f, 0.38f, 0f, 0.72f);
+        float[] wc = WATERC[Math.max(0, Math.min(2, Terrain.world))];
+        water.add(eye[0], 0f, eye[2], 0f, 600f, 1f, 600f, wc[0], wc[1], wc[2], wc[3], wc[4]);
         drawInst(mesh[DISC], water.a, water.n);
         for (int i = 0; i < NM; i++) drawInst(mesh[i], tr[i].a, tr[i].n);
         GLES30.glDepthMask(true);

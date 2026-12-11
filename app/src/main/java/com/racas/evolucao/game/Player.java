@@ -1,7 +1,7 @@
 package com.racas.evolucao.game;
 
 public final class Player {
-    public static final int MAX_LEVEL = 50;
+    public static final int MAX_LEVEL = 100;
     /** Multiplicador de atributos por estágio (índice = estágio 1..4). */
     public static final float[] STAGE_MUL = {0f, 1f, 1.25f, 1.6f, 2.2f};
 
@@ -12,6 +12,8 @@ public final class Player {
     public final float[] cd = new float[4];
     public float atkCd, buffTime, atkBuff = 1f, shieldTime, shieldAmt, invuln;
     public float awakenCharge, awakenTime;
+    /** Pulo: altura (m) e velocidade vertical (m/s). */
+    public float jumpY, jumpV;
 
     public boolean hasRace() {
         return race != null;

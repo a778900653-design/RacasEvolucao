@@ -14,6 +14,7 @@ public class HeadlessTest {
         parity();
         for (Race r : Race.ALL) simulate(r.id, minutes);
         saveLoad();
+        phase2();
         System.out.println("TUDO OK");
     }
 
@@ -41,6 +42,39 @@ public class HeadlessTest {
             throw new AssertionError("save/load inconsistente: " + b.save());
         if (b.load("lixo") ) throw new AssertionError("load aceitou lixo");
         System.out.println("Save/load OK: " + b.save());
+    }
+
+    static void phase2() {
+        GameState g = new GameState(5);
+        g.chooseRace(Race.HUMANO);
+        Input in = new Input();
+        in.jump = true;
+        g.update(0.016f, in);
+        if (g.p.jumpY <= 0f) throw new AssertionError("pulo não saiu do chão");
+        for (int i = 0; i < 60; i++) g.update(0.016f, in);
+        if (g.p.jumpY != 0f) throw new AssertionError("pulo não terminou");
+        if (g.npcs.size() != 4) throw new AssertionError("vila vazia");
+        Npc n = g.npcs.get(0);
+        g.p.x = n.x;
+        g.p.y = n.y;
+        in.talk = true;
+        g.update(0.016f, in);
+        if (g.dialogTime <= 0f || g.nearNpc == null) throw new AssertionError("NPC não falou");
+        g.p.level = 45;
+        g.p.x = GameState.PORTAL_X;
+        g.p.y = 0f;
+        g.update(0.016f, in);
+        if (g.world != 1) throw new AssertionError("portal não funcionou");
+        g.p.x = -GameState.PORTAL_X;
+        g.p.y = 0f;
+        g.update(0.016f, in);
+        if (g.world != 0) throw new AssertionError("portal de volta falhou");
+        for (int i = 0; i < 1200; i++) g.update(0.033f, in);
+        int animals = 0;
+        for (Enemy e : g.enemies) if (e.peaceful) animals++;
+        GameState h = new GameState(9);
+        if (!h.load(g.save())) throw new AssertionError("load falhou");
+        System.out.println("Fase 2 OK: pulo, NPCs, portais; animais na tela: " + animals + " | save: " + g.save());
     }
 
     static void simulate(int raceId, int minutes) {

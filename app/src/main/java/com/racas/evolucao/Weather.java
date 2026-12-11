@@ -11,9 +11,9 @@ import java.net.URL;
 public final class Weather {
     // Coordenadas fixas (São Paulo). Troque para o seu local se quiser.
     private static final String URL_API = "https://api.open-meteo.com/v1/forecast"
-            + "?latitude=-23.55&longitude=-46.63&current=weather_code,cloud_cover";
+            + "?latitude=-23.55&longitude=-46.63&current=weather_code,cloud_cover,temperature_2m,wind_speed_10m";
 
-    public static volatile float cloud = 0.25f, rain = 0f, fog = 0f;
+    public static volatile float cloud = 0.25f, rain = 0f, fog = 0f, wind = 8f;
     public static volatile String label = "Clima: limpo";
     private static long last;
 
@@ -34,7 +34,8 @@ public final class Weather {
                     while ((line = r.readLine()) != null) sb.append(line);
                 }
                 JSONObject cur = new JSONObject(sb.toString()).getJSONObject("current");
-                apply(cur.getInt("weather_code"), (float) cur.getDouble("cloud_cover") / 100f);
+                apply(cur.getInt("weather_code"), (float) cur.getDouble("cloud_cover") / 100f,
+                        (float) cur.optDouble("temperature_2m", Double.NaN), (float) cur.optDouble("wind_speed_10m", 8.0));
             } catch (Exception e) {
                 last = System.currentTimeMillis() - 540_000L; // tenta de novo em 1 min
             }
@@ -43,11 +44,14 @@ public final class Weather {
         t.start();
     }
 
-    static void apply(int code, float cc) {
+    static void apply(int code, float cc, float temp, float windKmh) {
         cloud = Math.max(0f, Math.min(1f, cc));
+        wind = Math.max(0f, Math.min(80f, windKmh));
         boolean rainy = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
         rain = rainy ? ((code >= 61 || code >= 80) ? 1f : 0.5f) : 0f;
         fog = (code == 45 || code == 48) ? 1f : 0f;
-        label = "Clima real: " + (rainy ? "chuva" : fog > 0 ? "neblina" : cloud > 0.6f ? "nublado" : cloud > 0.25f ? "parcial" : "limpo");
+        String sky = rainy ? "chuva" : fog > 0 ? "neblina" : cloud > 0.6f ? "nublado" : cloud > 0.25f ? "parcial" : "limpo";
+        label = "Clima real: " + sky + (Float.isNaN(temp) ? "" : " " + Math.round(temp) + "°C")
+                + " vento " + Math.round(wind) + " km/h";
     }
 }
