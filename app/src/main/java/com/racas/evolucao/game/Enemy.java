@@ -47,14 +47,14 @@ public final class Enemy {
         this.boss = false;
         this.x = x;
         this.y = y;
-        this.name = kind == 10 ? "Cervo" : kind == 11 ? "Coelho" : "Raposa";
-        float base = kind == 10 ? 40f : kind == 11 ? 10f : 25f;
+        this.name = kind == 10 ? "Cervo" : kind == 11 ? "Coelho" : kind == 12 ? "Porco" : "Cavalo";
+        float base = kind == 10 ? 40f : kind == 11 ? 10f : kind == 12 ? 25f : 60f;
         maxHp = base + level;
         hp = maxHp;
         atk = 0f;
         def = 0f;
-        speed = kind == 11 ? 150f : 130f;
-        radius = kind == 10 ? 18f : kind == 11 ? 9f : 12f;
+        speed = kind == 11 ? 150f : kind == 13 ? 175f : 130f;
+        radius = kind == 10 ? 18f : kind == 11 ? 9f : kind == 12 ? 12f : 20f;
         xp = 4 + level / 2;
         gold = 2 + level / 5;
     }

@@ -52,3 +52,9 @@ RPG de ação **3D de mundo aberto** para Android (câmera em 3ª pessoa, joysti
 - [ ] 3D testado em aparelho real (escrito sem poder rodar a tela)
 - [x] Fase 2: mundos, pulo, NPCs, animais, portais, dia/noite, assets Kenney
 - [ ] Ideias futuras: Vulkan, mais assets (só GitHub é acessível no ambiente de build), sombras, sons, loja
+
+## Créditos de assets (todos CC0 / livres)
+- **Polygonal Mind** (CC0): árvores, palmeiras, arbustos, rochas, ruínas, taverna, cervo, porco, cavalo, coruja, pássaro, borboleta, dragão, robô, cristais, ilhas flutuantes e montanhas — repo `ToxSam/cc0-models-Polygonal-Mind`. Convertidos para `app/src/main/assets/rmb/*.rmb` por `tools/convert_glb.py` (textura vira cor de vértice). Licença em `LICENSE-CC0-PolygonalMind.txt`.
+- **Kenney Starter Kit 3D Platformer** (MIT): personagem, nuvem, grama, moeda, bandeira, plataforma (`assets/models/*.glb`).
+- Pesquisados: `ToxSam/open-source-3D-assets` (só um catálogo de links), `madjin/awesome-cc0` (lista de links), `SkywolfGameStudios/CC0Tree` (modelos em FBX, ainda não convertidos; só 3 árvores e armas).
+- **Câmera:** arraste à direita para girar e inclinar (cima/baixo); botão VISÃO alterna Perto / Médio / Longe / 1ª pessoa.

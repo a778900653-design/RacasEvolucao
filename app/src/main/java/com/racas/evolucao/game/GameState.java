@@ -656,7 +656,7 @@ public final class GameState {
         double ang = rnd.nextDouble() * Math.PI * 2.0;
         float d = 300f + rnd.nextFloat() * 300f;
         float x = p.x + (float) Math.cos(ang) * d, y = p.y + (float) Math.sin(ang) * d;
-        enemies.add(Enemy.animal(10 + rnd.nextInt(3), x, y, Worlds.LEVEL_OFFSET[world] + zone * 10 + 1));
+        enemies.add(Enemy.animal(10 + rnd.nextInt(4), x, y, Worlds.LEVEL_OFFSET[world] + zone * 10 + 1));
     }
 
     // ------------------------------------------------------------------ save / load
