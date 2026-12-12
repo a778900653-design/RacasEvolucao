@@ -79,6 +79,9 @@ def sample(img, uv):
             + img[y1, x0] * (1 - fx) * fy + img[y1, x1] * fx * fy)
 
 
+FALLBACK = (0.80, 0.78, 0.74)
+
+
 def convert(path, out, maxtri=6000):
     j, d, bo = load(path)
     imgs = images(j, d, bo)
@@ -127,6 +130,8 @@ def convert(path, out, maxtri=6000):
     P = np.concatenate(P); N = np.concatenate(N); C = np.concatenate(C); I = np.concatenate(I)
     if len(I) // 3 > maxtri or len(P) > 65000:
         raise ValueError('modelo grande demais: %d tris' % (len(I) // 3))
+    if C.mean() < 0.1:  # material sem textura legível: usa cor neutra clara
+        C = np.ones_like(C) * np.array(FALLBACK, dtype=np.float32)
     lo, hi = P.min(0), P.max(0)
     ext = hi - lo
     H = max(ext[1], 1e-6)
