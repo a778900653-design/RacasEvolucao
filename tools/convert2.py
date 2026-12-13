@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import convert_glb as cg
 
 Q = 12000.0
+QUANT = False   # True: PNGs com alpha viram paleta de 256 cores e JPEG usa qualidade JPEG_Q (menor tamanho)
+JPEG_Q = 88
 
 
 def rodrigues(axis, deg):
@@ -185,7 +187,7 @@ def poses(rig):
     return out, l, f, up
 
 
-def convert_model(path, outdir, name, tex_max=256, rigged=False):
+def convert_model(path, outdir, name, tex_max=256, rigged=False, rot=None, skip_mat=()):
     j, d, bo = cg.load(path)
     imgs = cg.images(j, d, bo)
     texs = j.get('textures', [])
@@ -212,7 +214,12 @@ def convert_model(path, outdir, name, tex_max=256, rigged=False):
             cut = 1 if a.min() < 200 else 0
             tid = len(tex_ids)
             fn = '%s_%d.%s' % (name, tid, 'png' if cut else 'jpg')
-            (im if cut else im.convert('RGB')).save(os.path.join(outdir, fn), **({} if cut else {'quality': 88}))
+            if cut:
+                if QUANT:
+                    im = im.quantize(256, method=Image.FASTOCTREE)
+                im.save(os.path.join(outdir, fn), optimize=True)
+            else:
+                im.convert('RGB').save(os.path.join(outdir, fn), quality=JPEG_Q, optimize=True)
             tex_ids[src] = (tid, cut)
         return tex_ids[src]
 
@@ -220,10 +227,14 @@ def convert_model(path, outdir, name, tex_max=256, rigged=False):
         nonlocal base
         n = nodes[ni]
         G = np.eye(4) if 'skin' in n else M @ cg.node_matrix(n)
-        if 'mesh' in n:
+        if 'mesh' in n and not (skip_mat and 'collider' in n.get('name', '').lower()):
             for pr in j['meshes'][n['mesh']]['primitives']:
                 if pr.get('mode', 4) != 4 or 'indices' not in pr:
                     continue
+                if skip_mat and 'material' not in pr:
+                    continue  # malha de colisao sem material
+                if skip_mat and 'material' in pr and any(k in j['materials'][pr['material']].get('name', '').lower() for k in skip_mat):
+                    continue  # ex.: casca de contorno ('outline') invertida
                 at = pr['attributes']
                 pos = cg.accessor(j, d, bo, at['POSITION']).astype(np.float64)
                 nrm = cg.accessor(j, d, bo, at['NORMAL']).astype(np.float64) if 'NORMAL' in at else np.tile([0, 1, 0], (len(pos), 1)).astype(np.float64)
@@ -239,7 +250,11 @@ def convert_model(path, outdir, name, tex_max=256, rigged=False):
                     col = np.ones((len(pos), 3), np.float32) * np.array(mt.get('baseColorFactor', [1, 1, 1, 1])[:3], np.float32)
                     tid, cut = tex_index(mt)
                 if 'COLOR_0' in at:
-                    col = col * cg.accessor(j, d, bo, at['COLOR_0']).astype(np.float32)[:, :3]
+                    cc0 = cg.accessor(j, d, bo, at['COLOR_0']).astype(np.float32)[:, :3]
+                    if cc0.mean() >= 0.1:  # COLOR_0 quase preto (AO quebrado em alguns glb) e ignorado
+                        col = col * cc0
+                if tid < 0 and col.mean() < 0.1:
+                    col = np.ones_like(col) * np.array([0.80, 0.78, 0.74], np.float32)  # sem textura e preto: cor neutra
                 idx = cg.accessor(j, d, bo, pr['indices']).reshape(-1).astype(np.int64)
                 P.append(p4[:, :3]); N.append(nm); U.append(uv); C.append(col)
                 GR.append((sum(len(x) for x in I), len(idx), tid, cut))
@@ -280,6 +295,11 @@ def convert_model(path, outdir, name, tex_max=256, rigged=False):
             frames.append((Pn, Nn)); names.append(nm_)
     if rotf is not None:
         frames = [(p @ rotf.T, n @ rotf.T) for p, n in frames]
+    if rot:  # lista de (eixo, graus) aplicada à malha antes de normalizar (ex.: [('y', 90)] gira a frente)
+        Rm = np.eye(3)
+        for ax, dg in rot:
+            Rm = rodrigues({'x': [1, 0, 0], 'y': [0, 1, 0], 'z': [0, 0, 1]}[ax], dg) @ Rm
+        frames = [(p @ Rm.T, n @ Rm.T) for p, n in frames]
     p0 = frames[0][0]
     lo, hi = p0.min(0), p0.max(0)
     H = max(hi[1] - lo[1], 1e-6)

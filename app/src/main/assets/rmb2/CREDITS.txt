@@ -1,0 +1,5 @@
+Modelos 3D de cenario, vegetacao, props e fauna: Polygonal Mind (https://www.polygonalmind.com), licenca CC0 1.0
+(dominio publico), colecao "cc0-models-polygonal-mind" (projetos MomusPark, avatar-garden, medieval-fair, crystal-crossroads,
+lunar-year, trash-polka, towers, xyz, tomb-chaser-1/2, christmas, transit, aero-system, abm, ca-world).
+Convertidos para o formato RMB2 (texturas reduzidas, contornos toon e malhas de colisao removidos) por tools/build_scenery.py.
+Texturas (<nome>_<i>.jpg|png) pertencem aos mesmos modelos e seguem a mesma licenca CC0.
