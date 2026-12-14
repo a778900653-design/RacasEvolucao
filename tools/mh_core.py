@@ -189,17 +189,17 @@ def decimate(V, Fq, UVidx, nkeep_tris, protect=None, lock_seams=True):
                 break
         if bad:
             continue
+        f0 = next(iter(shared))
+        buv = int(tuv[f0][list(tris[f0]).index(b)])
         for f in shared:
             alive[f] = False
             for v in tris[f]:
                 vt[int(v)].discard(f)
         for f in list(vt[a]):
-            tris[f][tris[f] == a] = b
+            m = tris[f] == a
+            tris[f][m] = b
+            tuv[f][m] = buv
             vt[b].add(f)
-            tuv[f][tris[f] == b] = tuv[f][tris[f] == b]  # uv de a já é o único uv de a; b mantém o seu
-        # o uv do canto passa a ser o de b: se b é costura, escolhe o uv de b presente na face vizinha
-        for f in vt[b]:
-            pass
         vt[a] = set()
         Q[b] += Q[a]
         ver[b] += 1

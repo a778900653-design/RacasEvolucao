@@ -1,4 +1,15 @@
 boss_dragon 1 12.525 15.149 29.683 boss
+char_npc_aldeao 13 1.680 0.331 0.524 char
+char_npc_ancia 13 1.442 0.327 0.592 char
+char_npc_guarda 13 2.148 0.371 0.660 char
+char_npc_mercador 13 1.645 0.415 0.576 char
+char_race0 13 1.876 0.339 0.593 char
+char_race1 13 1.651 0.348 0.546 char
+char_race2 13 2.219 0.332 0.660 char
+char_race3 13 1.868 0.312 0.577 char
+char_race4 13 1.944 0.569 0.687 char
+char_race5 13 2.113 0.313 0.609 char
+char_race6 13 2.182 0.611 0.894 char
 crystal_1 1 4.723 1.055 1.684 cristal
 crystal_10 1 0.141 0.288 0.388 cristal
 crystal_2 1 3.182 1.112 0.942 cristal

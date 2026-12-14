@@ -1,0 +1,9 @@
+Personagens humanos (char_race0..6, char_npc_*) - Plano A
+=========================================================
+Gerados por tools/build_humans.py (+ tools/mh_core.py, tools/mh_parts.py) a partir de dados do projeto MakeHuman / MPFB2
+(https://github.com/makehumancommunity/mpfb2 e https://github.com/makehumancommunity/makehuman), publicados sob CC0 1.0
+(dominio publico; LICENSE.ASSETS.md dos repositorios). Usados: malha base (base.obj), alvos de morph (targets/*), esqueleto e
+pesos de pele "game_engine" (rigs/standard), mascaras de UV (labios, orelhas, palpebras, unhas, rosto: textures/mpfb_*.jpg).
+Nenhum codigo GPL/AGPL do MakeHuman foi incluido; apenas dados CC0. Peles, roupas, cabelos, asas, chifres, aureola e olhos sao
+gerados proceduralmente pelo proprio projeto (sem texturas de terceiros). Agradecimentos: MakeHuman Community, Data Collection AB,
+Joel Palmius, Jonas Hauquier.
