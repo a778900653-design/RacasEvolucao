@@ -161,6 +161,58 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
               o=vec4(lit,vA);
             }
             """;
+
+    /** Programa texturizado (modelos RMB2): mesmo modelo de luz do principal, textura com recorte alfa e vento. */
+    private static final String TVS = """
+            #version 300 es
+            layout(location=0) in vec3 aPos;
+            layout(location=1) in vec3 aNrm;
+            layout(location=2) in vec3 aCol;
+            layout(location=3) in vec4 iPY;
+            layout(location=4) in vec3 iSc;
+            layout(location=5) in vec4 iCE;
+            layout(location=6) in float iA;
+            layout(location=7) in vec2 aUV;
+            uniform mat4 uVP; uniform float uTime; uniform float uSway;
+            out vec3 vN; out vec3 vC; out vec3 vW; out float vE; out vec2 vUV;
+            void main(){
+              float c=cos(iPY.w), s=sin(iPY.w);
+              vec3 p=aPos*iSc; vec3 n=normalize(aNrm/iSc);
+              p=vec3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
+              n=vec3(c*n.x+s*n.z,n.y,-s*n.x+c*n.z);
+              vec3 w=p+iPY.xyz;
+              float k=uSway*aPos.y*aPos.y*iSc.y*0.035;
+              w.x+=sin(uTime*1.7+w.x*0.35+w.z*0.2)*k;
+              w.z+=cos(uTime*1.3+w.z*0.3)*k*0.7;
+              gl_Position=uVP*vec4(w,1.0);
+              vN=n; vC=aCol*iCE.rgb; vW=w; vE=iCE.a; vUV=aUV;
+            }
+            """;
+    private static final String TFS = """
+            #version 300 es
+            precision highp float;
+            in vec3 vN; in vec3 vC; in vec3 vW; in float vE; in vec2 vUV;
+            uniform sampler2D uTex;
+            uniform vec3 uL, uLC, uAT, uAB, uFC, uEye, uLeaf;
+            uniform float uFD, uLeafOn;
+            out vec4 o;
+            void main(){
+              vec4 t=texture(uTex,vUV);
+              if(t.a<0.5) discard;
+              vec3 alb=t.rgb*vC;
+              alb*=mix(vec3(1.0),uLeaf,step(t.r*1.05,t.g)*uLeafOn);
+              vec3 n=normalize(vN);
+              if(!gl_FrontFacing) n=-n;
+              float d=max(dot(n,uL),0.0);
+              vec3 amb=mix(uAB,uAT,n.y*0.5+0.5);
+              vec3 lit=alb*(amb+uLC*d);
+              lit=mix(lit,alb*1.6,vE);
+              float dist=length(vW-uEye);
+              float f=1.0-exp(-pow(dist*uFD,1.5));
+              lit=mix(lit,uFC,clamp(f,0.0,1.0));
+              o=vec4(lit,1.0);
+            }
+            """;
     private static final String SKY_VS = """
             #version 300 es
             const vec2 P[4]=vec2[4](vec2(-1.,-1.),vec2(1.,-1.),vec2(-1.,1.),vec2(1.,1.));
@@ -341,6 +393,89 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     private float lpx, lpz, animT;
     private boolean moving, firstPerson;
     private float tR = 1f, tG = 1f, tB = 1f;
+
+    // ---- modelos texturizados RMB2 (assets/rmb2) ----
+    private int progTex, whiteTex;
+    private final HashMap<String, Rmb2> r2 = new HashMap<>();
+    private final java.util.ArrayList<Rmb2> r2list = new java.util.ArrayList<>();
+    /** Nome antigo (RMB1) -> modelo RMB2 equivalente. */
+    private static final String[][] MAP2 = {
+        {"tree1", "veg_tree1"}, {"tree2", "veg_tree2"}, {"tree3", "veg_tree3"}, {"tree4", "veg_tree4"},
+        {"pine", "veg_pine1"}, {"treeb", "veg_tree5"}, {"bush1", "veg_bush1"}, {"bush2", "veg_bush2"},
+        {"bush3", "veg_bush3"}, {"rock1", "rock_1"}, {"rock2", "rock_2"}, {"rock3", "rock_3"}, {"rock4", "rock_4"},
+        {"stone1", "rock_5"}, {"stone2", "rock_6"}, {"flower1", "veg_flower1"}, {"flower2", "veg_flower2"},
+        {"flower3", "veg_flower3"}, {"mush1", "veg_mushroom1"}, {"log1", "veg_log1"}, {"ruins1", "prop_ruins1"},
+        {"ruins2", "prop_ruins2"}, {"column", "prop_column1"}, {"colm", "prop_column2"}, {"statue", "prop_statue1"},
+        {"fountain", "prop_fountain"}, {"fence", "prop_fence"}, {"deer", "fauna_deer"}, {"pig", "fauna_pig"},
+        {"owl", "fauna_owl"}, {"lion", "fauna_lion"}, {"butterfly", "fauna_butterfly"}, {"isle1", "isle_1"},
+        {"isle3", "isle_3"}, {"palm2", "veg_palm2"}, {"palm3", "veg_palm3"}, {"palm4", "veg_palm4"},
+        {"mount1", "mount_1"}, {"mount3", "mount_3"}, {"tavern", "prop_tavern"}, {"barrel", "prop_barrel"},
+        {"cart", "prop_cart"}, {"lamp", "prop_lamp"}, {"sign", "prop_sign"}, {"crystal1", "crystal_1"},
+        {"crystal2", "crystal_2"}, {"crystal3", "crystal_3"}, {"arc", "prop_arc1"}, {"dragon", "boss_dragon"},
+        {"robot", "robot"}, {"horse", "fauna_horse"}, {"bird", "fauna_bird"}, {"tribird", "fauna_tribird"}};
+    private static final String[] NPC_CH = {"char_npc_aldeao", "char_npc_mercador", "char_npc_guarda", "char_npc_ancia"};
+
+    private Rmb2 r2(String oldName) {
+        return r2.get(oldName);
+    }
+
+    /** Carrega (na thread GL) todos os modelos RMB2 usados pelo jogo; os que faltarem usam o RMB1 antigo. */
+    private void loadRmb2(AssetManager am) {
+        HashMap<String, Rmb2> byNew = new HashMap<>();
+        for (String[] m : MAP2) {
+            Rmb2 x = byNew.get(m[1]);
+            if (x == null) {
+                x = Rmb2.load(am, m[1]);
+                if (x != null) {
+                    r2list.add(x);
+                    byNew.put(m[1], x);
+                }
+            }
+            if (x != null) r2.put(m[0], x);
+        }
+        for (int i = 0; i < 7; i++) {
+            Rmb2 x = Rmb2.load(am, "char_race" + i);
+            if (x != null) { r2list.add(x); r2.put("char_race" + i, x); }
+        }
+        for (String n : NPC_CH) {
+            Rmb2 x = Rmb2.load(am, n);
+            if (x != null) { r2list.add(x); r2.put(n, x); }
+        }
+        int[] t = new int[1];
+        GLES30.glGenTextures(1, t, 0);
+        whiteTex = t[0];
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, whiteTex);
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA, 1, 1, 0, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE,
+                ByteBuffer.wrap(new byte[]{-1, -1, -1, -1}));
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST);
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST);
+    }
+
+    /** Desenha todos os modelos RMB2 (opaco, com recorte alfa). */
+    private void drawRmb2(float[] lf) {
+        GLES30.glUseProgram(progTex);
+        GLES30.glUniformMatrix4fv(GLES30.glGetUniformLocation(progTex, "uVP"), 1, false, vp, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uL"), 1, sunL, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uLC"), 1, sunCol, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uAT"), 1, ambTop, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uAB"), 1, ambBot, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uFC"), 1, fogCol, 0);
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(progTex, "uEye"), 1, eye, 0);
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progTex, "uFD"), fogDen);
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(progTex, "uTime"), time);
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(progTex, "uLeaf"), lf[0], lf[1], lf[2]);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(progTex, "uTex"), 0);
+        int sw = GLES30.glGetUniformLocation(progTex, "uSway");
+        int lo = GLES30.glGetUniformLocation(progTex, "uLeafOn");
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+        for (Rmb2 m : r2list) {
+            GLES30.glUniform1f(sw, m.sway ? 1f + Math.min(2f, Weather.wind / 15f) : 0f);
+            GLES30.glUniform1f(lo, m.leafy ? 1f : 0f);
+            m.draw(whiteTex);
+        }
+        GLES30.glBindVertexArray(0);
+    }
+
     private int uLeafLoc;
     private int lastWorld = -1;
     private final ArrayList<float[]> isles = new ArrayList<>();
@@ -525,12 +660,19 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
 
     /** Instancia um modelo CC0 com altura em metros. */
     private void addM(String name, float x, float y, float z, float yaw, float h, float r, float g, float b, float e) {
+        Rmb2 m2 = r2(name);
+        if (m2 != null) {
+            m2.add(0, x, y, z, yaw, h, h, h, r, g, b, e, 1f);
+            return;
+        }
         int i = mi(name);
         if (i < 0) return;
         op[i].add(x, y, z, yaw, h, h, h, r, g, b, e, 1f);
     }
 
     private float hm(String name) {
+        Rmb2 m2 = r2(name);
+        if (m2 != null) return m2.h;
         int i = mi(name);
         return i < 0 ? 1f : rH[i - MB0];
     }
@@ -636,6 +778,10 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
             for (String q : FACE_FIX) if (q.equals(RN[i])) ff = true;
             mesh[MB0 + i] = loadRmb(am, i, ff);
         }
+        progTex = program(TVS, TFS);
+        r2.clear();
+        r2list.clear();
+        loadRmb2(am);
         uLeafLoc = GLES30.glGetUniformLocation(progMain, "uLeaf");
 
         // terreno: índices estáticos, vértices dinâmicos
@@ -696,6 +842,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         op[G_GRASS].n = 0;
         op[G_ISLE].n = 0;
         for (int t = MB0; t < NM; t++) op[t].n = 0;
+        for (Rmb2 q : r2list) if (!q.dynamic) q.clear();
         isles.clear();
         buildVillage(px, pz);
         int wd = Terrain.world;
@@ -917,6 +1064,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
             tr[i].n = 0;
         }
         op[G_CHAR].n = 0;
+        for (Rmb2 q : r2list) if (q.dynamic) q.clear();
         for (String dn : DYN) {
             int di = mi(dn);
             if (di >= 0) op[di].n = 0;
@@ -1046,6 +1194,20 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         float cr = rc(p.race.color, 16), cg = rc(p.race.color, 8), cb = rc(p.race.color, 0);
         float sw = moving ? (float) Math.sin(animT) * 0.25f : 0f;
         part(DISC, 0, 0.06f - p.jumpY, 0, 0.8f, 1f, 0.8f, 0f, 0f, 0f, 0f, 0.35f);
+        Rmb2 ch = r2("char_race" + p.race.id);
+        if (ch != null) {
+            int fr = 0;
+            if (p.jumpY > 0.05f) fr = 12;
+            else if (p.atkCd > 0.05f) fr = 7 + Math.min(3, (int) ((0.35f - p.atkCd) / 0.35f * 4f));
+            else if (moving) fr = 1 + ((int) (time * 10f)) % 6;
+            ch.add(fr, bx, by, bz, byaw, 2.0f * bs, 2.0f * bs, 2.0f * bs, 1f, 1f, 1f, 0f, 1f);
+            if (p.awakened()) {
+                float a = 0.18f + 0.06f * (float) Math.sin(time * 8f);
+                part(SPHERE, 0, 1.1f, 0, 1.3f, 1.7f, 1.3f, cr, cg, cb, 1f, a);
+            }
+            if (p.shieldTime > 0f) part(SPHERE, 0, 1.1f, 0, 1.1f, 1.5f, 1.1f, 0.4f, 0.8f, 1f, 1f, 0.2f);
+            return;
+        }
         part(CYL, sw, 0f, 0.2f, 0.15f, 0.85f, 0.15f, 0.15f, 0.15f, 0.22f, 0f, 1f);
         part(CYL, -sw, 0f, -0.2f, 0.15f, 0.85f, 0.15f, 0.15f, 0.15f, 0.22f, 0f, 1f);
         part(CYL, 0, 0.8f, 0, 0.40f, 0.95f, 0.30f, cr, cg, cb, 0f, 1f);
@@ -1248,6 +1410,14 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         float sw = walk ? (float) Math.sin(time * 6f + (n.name.length() * 1.7f)) * 0.22f : 0f;
         bx = nx; by = ny + (walk ? 0.04f * (float) Math.abs(Math.sin(time * 6f)) : 0f); bz = nz; bs = 1f;
         byaw = want;
+        Rmb2 nc = r2(NPC_CH[n.type == Npc.ALDEAO ? 0 : n.type == Npc.MERCADOR ? 1 : n.type == Npc.GUARDA ? 2 : 3]);
+        if (nc != null) {
+            float hh = n.type == Npc.GUARDA ? 1.9f : n.type == Npc.ALDEAO ? 1.75f : n.type == Npc.MERCADOR ? 1.7f : 1.55f;
+            part(DISC, 0, 0.06f, 0, 0.7f, 1f, 0.7f, 0f, 0f, 0f, 0f, 0.35f);
+            int fr = walk ? 1 + ((int) (time * 8f + n.name.length())) % 6 : 0;
+            nc.add(fr, nx, by, nz, byaw, hh, hh, hh, 1f, 1f, 1f, 0f, 1f);
+            return;
+        }
         switch (n.type) {
             case Npc.GUARDA:
                 if (mi("robot") >= 0) {
@@ -1440,6 +1610,7 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
             drawInst(mesh[i], op[i].a, op[i].n);
         }
         GLES30.glUniform3f(uLeafLoc, 1f, 1f, 1f);
+        drawRmb2(lf);
 
         // transparentes: água, sombras, auras, efeitos
         GLES30.glEnable(GLES30.GL_BLEND);

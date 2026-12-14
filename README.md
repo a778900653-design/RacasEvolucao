@@ -58,3 +58,11 @@ RPG de ação **3D de mundo aberto** para Android (câmera em 3ª pessoa, joysti
 - **Kenney Starter Kit 3D Platformer** (MIT): personagem, nuvem, grama, moeda, bandeira, plataforma (`assets/models/*.glb`).
 - Pesquisados: `ToxSam/open-source-3D-assets` (só um catálogo de links), `madjin/awesome-cc0` (lista de links), `SkywolfGameStudios/CC0Tree` (modelos em FBX, ainda não convertidos; só 3 árvores e armas).
 - **Câmera:** arraste à direita para girar e inclinar (cima/baixo); botão VISÃO alterna Perto / Médio / Longe / 1ª pessoa.
+
+## Fase 4 — modelos texturizados (RMB2)
+
+- **Pipeline de assets**: `tools/convert2.py` (GLB/VRM → RMB2, com UV, texturas e quadros de animação pré-calculados), `tools/build_scenery.py` (cenário CC0 Polygonal Mind), `tools/build_humans.py` (humanos MakeHuman/MPFB2 CC0), `tools/check_rmb2.py` (validação). Formato documentado no docstring de `convert2.py`.
+- **Renderização**: `Rmb2.java` carrega `assets/rmb2/*.rmb` (VAO por quadro, texturas com mipmap); `Renderer3D` tem um programa texturizado (recorte alfa, vento na vegetação, tinta de folhagem por mundo). Se um modelo RMB2 faltar, cai para o RMB1 antigo ou para o desenho procedural.
+- **Personagens**: 7 raças (`char_race0..6`) e 4 NPCs (`char_npc_*`) com quadros de parado, andar, ataque e pulo.
+- **Créditos**: Polygonal Mind (CC0), MakeHuman/MPFB2 (CC0), Kenney (MIT). Ver `app/src/main/assets/rmb2/CREDITS*.txt`.
+- **Limites**: nunca testado em aparelho real; não é fotorrealista; OpenGL ES 3 (não Vulkan).
