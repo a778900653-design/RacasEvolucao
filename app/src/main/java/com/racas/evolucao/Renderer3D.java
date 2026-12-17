@@ -417,6 +417,18 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
     private static final String[] UG = {"grass1", "grass2", "grass3", "grass4", "grass5", "bush2", "bush3", "flower1", "flower2", "flower3"};
     private static final String[] NPC_CH = {"char_npc_aldeao", "char_npc_mercador", "char_npc_guarda", "char_npc_ancia"};
 
+    /** Modelos fotogramétricos baixados do Poly Haven na CI (ph_tree*, ph_rock*, ph_plant*), se existirem. */
+    private final java.util.ArrayList<Rmb2> phTree = new java.util.ArrayList<>(), phRock = new java.util.ArrayList<>(),
+            phPlant = new java.util.ArrayList<>();
+
+    private static Rmb2 pick(java.util.ArrayList<Rmb2> l, int ci, int cj, int salt) {
+        return l.get((int) (Terrain.rand(ci, cj, salt) * l.size()) % l.size());
+    }
+
+    private static void addR(Rmb2 m, float x, float y, float z, float yaw, float h, float t, float e) {
+        m.add(0, x, y, z, yaw, h, h, h, t, t, t, e, 1f);
+    }
+
     private Rmb2 r2(String oldName) {
         return r2.get(oldName);
     }
@@ -442,6 +454,21 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         for (String n : NPC_CH) {
             Rmb2 x = Rmb2.load(am, n);
             if (x != null) { r2list.add(x); r2.put(n, x); }
+        }
+        phTree.clear(); phRock.clear(); phPlant.clear();
+        try {
+            String[] fs = am.list("rmb2");
+            if (fs != null) {
+                for (String f : fs) {
+                    if (!f.startsWith("ph_") || !f.endsWith(".rmb")) continue;
+                    Rmb2 x = Rmb2.load(am, f.substring(0, f.length() - 4));
+                    if (x == null) continue;
+                    r2list.add(x);
+                    (f.startsWith("ph_tree") ? phTree : f.startsWith("ph_rock") ? phRock : phPlant).add(x);
+                }
+            }
+        } catch (Exception ignored) {
+            // sem modelos Poly Haven: usa os embutidos
         }
         int[] t = new int[1];
         GLES30.glGenTextures(1, t, 0);
@@ -862,15 +889,22 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                 if (y < 0.4f) continue;
                 int zn = Terrain.zoneAt(wx, wz);
                 if (zn <= 1 && y > 0.6f) { // sub-bosque denso: capim, samambaias, flores e arbustos
-                    int nUg = wd == 0 ? 4 : 2;
+                    int nUg = (wd == 0 ? 4 : 2) + (phPlant.isEmpty() ? 0 : 3);
                     for (int u = 0; u < nUg; u++) {
                         float ux = wx + (Terrain.rand(ci, cj, 20 + u) - 0.5f) * CELL * 1.6f;
                         float uz = wz + (Terrain.rand(ci, cj, 30 + u) - 0.5f) * CELL * 1.6f;
                         String un = UG[(int) (Terrain.rand(ci, cj, 40 + u) * UG.length) % UG.length];
-                        if (r2(un) == null) continue;
                         float uy = Terrain.height(ux, uz);
-                        if (uy < 0.5f) continue;
                         float ut = 0.8f + Terrain.rand(ci, cj, 50 + u) * 0.35f;
+                        if (!phPlant.isEmpty() && Terrain.rand(ci, cj, 90 + u) < 0.65f) {
+                            if (uy < 0.5f) continue;
+                            Rmb2 pp = pick(phPlant, ci, cj, 100 + u);
+                            addR(pp, ux, uy - 0.03f, uz, Terrain.rand(ci, cj, 60 + u) * 6.28f,
+                                    Math.min(pp.h, 3f) * (0.8f + Terrain.rand(ci, cj, 70 + u) * 0.5f), ut, 0f);
+                            continue;
+                        }
+                        if (r2(un) == null) continue;
+                        if (uy < 0.5f) continue;
                         addM(un, ux, uy - 0.03f, uz, Terrain.rand(ci, cj, 60 + u) * 6.28f,
                                 hm(un) * (un.startsWith("grass") ? 0.3f : 0.7f) * (0.7f + Terrain.rand(ci, cj, 70 + u) * 0.7f), ut, ut, ut, 0f);
                     }
@@ -890,6 +924,11 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                     switch (t) {
                         case "rock": {
                             float[] rt = ROCKT[wd];
+                            if (!phRock.isEmpty() && Terrain.rand(ci, cj, 81) < 0.75f) {
+                                Rmb2 pr = pick(phRock, ci, cj, 82);
+                                addR(pr, wx, y - 0.1f, wz, yaw, Math.min(pr.h, 6f) * v, tint, 0f);
+                                break;
+                            }
                             String rn = "rock" + (1 + (int) (Terrain.rand(ci, cj, 8) * 4f));
                             float hh2 = hm(rn) * v;
                             if (mi(rn) >= 0) addM(rn, wx, y - 0.1f, wz, yaw, hh2, rt[0] * tint, rt[1] * tint, rt[2] * tint, 0f);
@@ -909,6 +948,11 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                             op[CRYSTAL].add(wx, y, wz, yaw, sc, sc * 1.3f, sc, 1f, 1f, 1f, 0.7f, 1f);
                             break;
                         default: {
+                            if (!phTree.isEmpty() && (t.startsWith("tree") || t.startsWith("pine")) && Terrain.rand(ci, cj, 83) < 0.8f) {
+                                Rmb2 pt = pick(phTree, ci, cj, 84);
+                                addR(pt, wx, y - 0.1f, wz, yaw, Math.min(pt.h, 18f) * v, tint, 0f);
+                                break;
+                            }
                             float hh2 = hm(t) * v;
                             float em = t.startsWith("crystal") ? 0.55f : 0f;
                             if (t.equals("crystal1")) hh2 *= 0.4f;

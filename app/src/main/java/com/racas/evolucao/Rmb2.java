@@ -145,7 +145,7 @@ final class Rmb2 {
             m.il = new float[nf][];
             m.cnt = new int[nf];
             for (int f = 0; f < nf; f++) m.il[f] = new float[12 * 16];
-            boolean veg = name.startsWith("veg_");
+            boolean veg = name.startsWith("veg_") || name.startsWith("ph_tree") || name.startsWith("ph_plant");
             m.leafy = veg && !name.startsWith("veg_mushroom") && !name.startsWith("veg_log") && !name.startsWith("veg_root");
             m.sway = m.leafy;
             m.dynamic = name.startsWith("char_") || name.startsWith("fauna_") || name.startsWith("boss_")

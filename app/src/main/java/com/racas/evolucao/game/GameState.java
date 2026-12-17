@@ -42,7 +42,7 @@ public final class GameState {
         rnd = new Random(seed);
         seedState = seed * 2654435761L + 1L;
         java.util.Calendar cal = java.util.Calendar.getInstance();
-        hour = cal.get(java.util.Calendar.HOUR_OF_DAY) + cal.get(java.util.Calendar.MINUTE) / 60f;
+        hour = 10f; // sempre começa de manhã, independente do relógio real
     }
 
     // ------------------------------------------------------------------ utilidades

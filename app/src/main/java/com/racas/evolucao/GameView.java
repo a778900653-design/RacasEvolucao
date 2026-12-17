@@ -758,7 +758,7 @@ public class GameView extends View {
         if (gs.toastTime > 0f && gs.toast.length() > 0) {
             title(c, gs.toast, W / 2f, 52 * u, 16, 0xFFFFFFFF, Paint.Align.CENTER);
         }
-        if (gs.p.level <= 1 && gs.p.kills < 3) {
+        if (false) {
             text(c, "Esquerda: andar   |   Direita (vazio): girar e inclinar a câmera   |   VISÃO: troca a distância",
                     W / 2f, H - 12 * u, 9, 0xCCFFFFFF, Paint.Align.CENTER);
         }
