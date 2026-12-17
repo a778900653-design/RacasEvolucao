@@ -103,8 +103,11 @@ def main():
             if BLENDER:
                 dec = os.path.join(tmp, aid + '_dec.glb')
                 import subprocess
-                subprocess.run([BLENDER, '-b', '-P', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'blender_decimate.py'),
-                                '--', gp, dec, str(TARGET[kind])], check=True, capture_output=True, timeout=600)
+                pr = subprocess.run([BLENDER, '-b', '--python-exit-code', '1', '-P', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'blender_decimate.py'),
+                                '--', gp, dec, str(TARGET[kind])], capture_output=True, text=True, timeout=600)
+                if pr.returncode != 0 or not os.path.exists(dec):
+                    print('BLENDER ERRO', aid, pr.returncode, (pr.stdout + pr.stderr)[-700:])
+                    raise RuntimeError('blender')
                 glb = dec
             else:
                 open(glb, 'wb').write(pack_glb(gp, None))
