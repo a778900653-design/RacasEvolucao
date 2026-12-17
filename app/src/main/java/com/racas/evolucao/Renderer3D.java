@@ -412,7 +412,9 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
         {"mount1", "mount_1"}, {"mount3", "mount_3"}, {"tavern", "prop_tavern"}, {"barrel", "prop_barrel"},
         {"cart", "prop_cart"}, {"lamp", "prop_lamp"}, {"sign", "prop_sign"}, {"crystal1", "crystal_1"},
         {"crystal2", "crystal_2"}, {"crystal3", "crystal_3"}, {"arc", "prop_arc1"}, {"dragon", "boss_dragon"},
-        {"robot", "robot"}, {"horse", "fauna_horse"}, {"bird", "fauna_bird"}, {"tribird", "fauna_tribird"}};
+        {"grass1", "veg_grass1"}, {"grass2", "veg_grass2"}, {"grass3", "veg_grass3"}, {"grass4", "veg_grass4"},
+        {"grass5", "veg_grass5"}, {"robot", "robot"}, {"horse", "fauna_horse"}, {"bird", "fauna_bird"}, {"tribird", "fauna_tribird"}};
+    private static final String[] UG = {"grass1", "grass2", "grass3", "grass4", "grass5", "bush2", "bush3", "flower1", "flower2", "flower3"};
     private static final String[] NPC_CH = {"char_npc_aldeao", "char_npc_mercador", "char_npc_guarda", "char_npc_ancia"};
 
     private Rmb2 r2(String oldName) {
@@ -859,6 +861,20 @@ public final class Renderer3D implements GLSurfaceView.Renderer {
                 float yaw = Terrain.rand(ci, cj, 5) * 6.2832f, tint = 0.85f + Terrain.rand(ci, cj, 6) * 0.3f;
                 if (y < 0.4f) continue;
                 int zn = Terrain.zoneAt(wx, wz);
+                if (zn <= 1 && y > 0.6f) { // sub-bosque denso: capim, samambaias, flores e arbustos
+                    int nUg = wd == 0 ? 4 : 2;
+                    for (int u = 0; u < nUg; u++) {
+                        float ux = wx + (Terrain.rand(ci, cj, 20 + u) - 0.5f) * CELL * 1.6f;
+                        float uz = wz + (Terrain.rand(ci, cj, 30 + u) - 0.5f) * CELL * 1.6f;
+                        String un = UG[(int) (Terrain.rand(ci, cj, 40 + u) * UG.length) % UG.length];
+                        if (r2(un) == null) continue;
+                        float uy = Terrain.height(ux, uz);
+                        if (uy < 0.5f) continue;
+                        float ut = 0.8f + Terrain.rand(ci, cj, 50 + u) * 0.35f;
+                        addM(un, ux, uy - 0.03f, uz, Terrain.rand(ci, cj, 60 + u) * 6.28f,
+                                hm(un) * (un.startsWith("grass") ? 0.3f : 0.7f) * (0.7f + Terrain.rand(ci, cj, 70 + u) * 0.7f), ut, ut, ut, 0f);
+                    }
+                }
                 if (wd == 0 && zn == 0 && y < 2.2f && r < 0.18f) {
                     String pn = r < 0.09f ? "palm2" : "palm3";
                     if (mi(pn) >= 0) addM(pn, wx, y - 0.1f, wz, yaw, hm(pn) * (0.8f + 0.3f * sc * 0.5f), tint, tint, tint, 0f);
