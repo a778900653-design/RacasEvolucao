@@ -13,6 +13,11 @@ c2.JPEG_Q = 85
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'app', 'src', 'main', 'assets', 'rmb2')
 UA = {'User-Agent': 'RacasEvolucao-asset-fetch/1.0 (github.com/a778900653-design/RacasEvolucao)'}
 MAXTRIS = 45000
+TARGET = {'tree': 14000, 'rock': 8000, 'plant': 5000}   # triangulos alvo apos reduzir (Blender)
+MINH = {'tree': 2.0, 'rock': 0.4, 'plant': 0.15}         # altura minima real (m) para valer a pena
+BAD = ('chair', 'seat', 'planter', 'pot', 'moon', 'rocking', 'street', 'modular', 'quiver', 'bench', 'table', 'lamp',
+       'crystalline', 'moss', 'coast_land', 'cliff', 'boulder_01')
+BLENDER = shutil.which('blender')
 QUOTA = {'tree': 12, 'rock': 12, 'plant': 24}
 KEYS = {'tree': ('tree', 'pine', 'birch', 'oak', 'stump', 'trunk', 'palm'),
         'rock': ('rock', 'boulder', 'stone', 'cliff'),
@@ -78,6 +83,8 @@ def main():
         low = (aid + ' ' + ' '.join(meta.get('tags', [])) + ' ' + ' '.join(meta.get('categories', []))).lower()
         if 'nature' not in meta.get('categories', []) and 'plants' not in low and 'rock' not in low and 'tree' not in low:
             continue
+        if any(b in aid.lower() for b in BAD):
+            continue
         kind = next((k for k, ks in KEYS.items() if any(x in aid.lower() for x in ks)), None)
         if kind is None or done[kind] >= QUOTA[kind]:
             continue
@@ -92,10 +99,17 @@ def main():
                 if rel.lower().endswith(('.bin', '.jpg', '.png')) and ('diff' in rel.lower() or 'col' in rel.lower() or rel.endswith('.bin') or 'alb' in rel.lower()):
                     open(dst, 'wb').write(get(inc['url'], True))
             glb = os.path.join(tmp, aid + '.glb')
-            open(glb, 'wb').write(pack_glb(gp, None))
             name = 'ph_%s_%s' % (kind, aid.lower().replace('-', '_'))
+            if BLENDER:
+                dec = os.path.join(tmp, aid + '_dec.glb')
+                import subprocess
+                subprocess.run([BLENDER, '-b', '-P', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'blender_decimate.py'),
+                                '--', gp, dec, str(TARGET[kind])], check=True, capture_output=True, timeout=600)
+                glb = dec
+            else:
+                open(glb, 'wb').write(pack_glb(gp, None))
             nv, nt, nf, ntex, ext, names, _ = c2.convert_model(glb, OUT, name, 1024, False, None, ())
-            if nt > MAXTRIS or nv > 65000:
+            if ext[0] < MINH[kind] or nt > MAXTRIS or nv > 65000:
                 for f in os.listdir(OUT):
                     if f.startswith(name + '.') or f.startswith(name + '_'):
                         os.remove(os.path.join(OUT, f))
