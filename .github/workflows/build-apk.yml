@@ -35,7 +35,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 45
         run: |
-          (sudo apt-get update -qq && sudo apt-get install -y -qq blender) > /dev/null 2>&1 || echo 'sem blender'
+          (sudo apt-get update -qq && sudo apt-get install -y -qq blender python3-numpy) > /dev/null 2>&1 || echo 'sem blender'
           pip install --quiet numpy pillow || true
           python3 tools/fetch_polyhaven.py | tee polyhaven.log
           ls app/src/main/assets/rmb2 | grep -c '^ph_.*\.rmb' || true
